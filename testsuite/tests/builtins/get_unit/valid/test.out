@@ -1,0 +1,17 @@
+=== mod spec
+<Sequence mod-spec.foo:1:1-1:19>
+|[1]:
+|  <Example mod-spec.foo:1:1-1:8>
+|[2]:
+|  <Var mod-spec.foo:1:9-1:19>
+|  |f_arg:
+|  |  <Sequence mod-spec.foo:1:14-1:18>
+|  |  |[1]:
+|  |  |  <NullLiteral mod-spec.foo:1:14-1:18>
+
+=== mod body
+<Sequence mod-body.foo:1:1-1:10>
+|[1]:
+|  <NullLiteral mod-body.foo:1:1-1:5>
+|[2]:
+|  <NullLiteral mod-body.foo:1:6-1:10>

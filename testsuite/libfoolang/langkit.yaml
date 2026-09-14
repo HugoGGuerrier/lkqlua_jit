@@ -1,4 +1,6 @@
 lkt_spec:
   entry_point: nodes.lkt
 library:
+  defaults:
+    unit_provider: Libfoolang.Helpers.Create_Unit_Provider
   language_name: Foo

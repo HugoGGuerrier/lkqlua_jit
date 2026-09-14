@@ -1,0 +1,6 @@
+print("=== mod spec")
+print(get_unit("mod", "unit_specification").root.tree_dump())
+print("")
+
+print("=== mod body")
+print(get_unit("mod", "unit_body").root.tree_dump())

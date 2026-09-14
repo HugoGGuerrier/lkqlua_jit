@@ -6,6 +6,7 @@ use crate::{
     ExecutionContext,
     builtins::{
         G_UNIT,
+        types::TypeRef,
         utils::{get_bool_param, get_param, get_string_param},
     },
     errors::{DEPENDENCY_CYCLE, ErrorInstance, ErrorInstanceArg},
@@ -13,8 +14,12 @@ use crate::{
         LuaState, get_global, get_index, get_length, get_string, get_top, get_type, get_user_data,
         is_nil, pop, push_string, raise_error, to_string,
     },
-    runtime::{G_ANALYSIS_ROOTS, G_ANALYSIS_UNITS, G_EXECUTION_CONTEXT},
+    runtime::{
+        Function, G_ANALYSIS_CONTEXT, G_ANALYSIS_ROOTS, G_ANALYSIS_UNITS, G_EXECUTION_CONTEXT,
+        LkqlParam, RuntimeValue,
+    },
 };
+use const_format::formatcp;
 use std::{ffi::c_int, io::Write, path::Path};
 
 /// Name of the function to get the list of parsed roots.
@@ -72,6 +77,22 @@ pub extern "C" fn lkql_roots(l: LuaState) -> c_int {
     get_global(l, G_ANALYSIS_ROOTS);
     1
 }
+
+/// The "get_unit" function.
+pub const GET_UNIT: RuntimeValue = RuntimeValue::Callable(Function::LkqlFunction {
+    params: &[
+        LkqlParam::with_type("name", TypeRef::Str),
+        LkqlParam::with_type("kind", TypeRef::Str),
+    ],
+    body: formatcp!(
+        "local ctx = _G['{G_ANALYSIS_CONTEXT}']
+        if ctx.get_unit_from_provider then
+            return ctx.get_unit_from_provider(nil, ctx, name, kind)
+        else
+            return _G['{G_UNIT}']
+        end"
+    ),
+});
 
 /// The importation internal function.
 #[unsafe(no_mangle)]
