@@ -1,0 +1,48 @@
+=== Bool related properties
+true
+true
+false
+true
+false
+
+=== Int related properties
+42
+10
+82
+
+=== Char related properties
+a
+é
+H
+e
+
+=== String related properties
+Hello world!
+How are you?
+"" (null string)
+
+=== Symbol related properties
+a_symbol
+symbol
+
+
+=== Source location related properties
+{"column": 2, "line": 1}
+3
+4
+
+=== Enumeration related properties
+blue
+blue
+red
+blue
+green
+
+=== Array related properties
+[1, 2, 3]
+3
+2
+[{"left": 1, "right": 2}, {"left": 3, "right": 4}]
+2
+{"left": 1, "right": 2}
+

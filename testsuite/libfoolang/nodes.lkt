@@ -113,11 +113,6 @@ class FooNode implements Node[FooNode] {
     @exported
     fun int_double(i: Int): Int = i + i
 
-    # --- Big integers
-
-    @exported
-    fun big_int_double(c: BigInt): BigInt = c + c
-
     # --- Characters
 
     @exported
@@ -199,92 +194,12 @@ class FooNode implements Node[FooNode] {
     @exported
     fun pair_array_elem(a: Array[Pair], index: Int): Pair = a[index]
 
-    @exported
-    @external()
-    fun get_sloc_array(): Array[SourceLocation]
-
-    @exported
-    fun sloc_array_length(a: Array[SourceLocation]): Int = a.length()
-
-    @exported
-    fun sloc_array_elem(
-        a: Array[SourceLocation],
-        index: Int
-    ): SourceLocation = a[index]
-
-    # --- Iterators
-
-    @exported
-    fun get_int_iter(): Iterator[Int] = [1, 2, 3].to_iterator()
-
-    @exported
-    fun int_iter_id(it: Iterator[Int]): Iterator[Int] = it
-
-    @exported
-    fun get_entity_iter(): Iterator[Entity[FooNode]] =
-        [self, self, self].to_iterator()
-
-    @exported
-    fun get_pair_iter(): Iterator[Pair] = [
-        Pair(left = 1, right = 2),
-        Pair(left = 3, right = 4)
-    ].to_iterator()
-
-    # --- Structures
-
-    @exported
-    fun get_bare_node_struct(): BareNodeStruct = BareNodeStruct(
-        a_boolean=true, bare_node=self.node, a_char='a'
-    )
-
-    @exported
-    fun get_char_from_struct(s: BareNodeStruct): Char = s.a_char
-
-    @exported
-    fun get_foo_node_struct(b: Bool): FooNodeStruct = FooNodeStruct(
-        node=if b then self else null[Entity[FooNode]]
-    )
-
-    @exported
-    fun get_node_from_struct(node_struct: FooNodeStruct): Entity[FooNode] =
-        node_struct.node
-
-    @exported
-    fun get_array_struct(): ArrayStruct = ArrayStruct(
-        arr = [
-            Pair(left = 1, right = 2),
-            Pair(left = 3, right = 4),
-            Pair(left = 5, right = 6)
-        ]
-    )
-
-    @exported
-    fun get_arr_from_struct(s: ArrayStruct): Array[Pair] = s.arr
-
-    # --- Events
-
-    @exported
-    fun array_prop_error(): Array[Entity[FooNode]] =
-        raise[Array[Entity[FooNode]]] PropertyError(
-            "this is an error from Lkt"
-        )
-
-    @exported
-    @external()
-    fun trigger_unit_requested(name: Symbol, found: Bool, error: Bool): Bool
 }
 
 class Example: FooNode {
 }
 
 class Sequence: ASTList[FooNode] {
-    @exported
-    fun all_items(): Array[Entity[FooNode]] = self.map((i) => i)
-
-    @exported
-    fun example_items(): Array[Entity[Example]] = self.filtermap(
-        (i) => i.as![Example], (i) => i is Example
-    )
 }
 
 class Ident: FooNode implements TokenNode {

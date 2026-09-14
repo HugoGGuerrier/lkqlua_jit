@@ -1,0 +1,70 @@
+val root = roots()[1]
+
+# Bool properties
+print("=== Bool related properties")
+print(root.p_get_bool())
+print(root.p_bool_id(true))
+print(root.p_bool_id(false))
+print(root.p_bool_image(true))
+print(root.p_null_bool())
+print("")
+
+# Int properties
+print("=== Int related properties")
+print(root.p_get_int())
+print(root.p_int_id(10))
+print(root.p_int_double(41))
+print("")
+
+# Char properties
+print("=== Char related properties")
+print(root.p_get_char())
+print(root.p_get_eacute())
+print(root.p_char_id("H"))
+print(root.p_char_id("e"))
+print("")
+
+# String properties
+print("=== String related properties")
+print(root.p_get_string())
+print(root.p_string_id("How are you?"))
+print(root.p_null_string().img & " (null string)")
+print("")
+
+# Symbol properties
+print("=== Symbol related properties")
+print(root.p_get_symbol())
+print(root.p_symbol_id("symbol"))
+print(root.p_null_symbol())
+print("")
+
+# Source location properties
+print("=== Source location related properties")
+print(root.p_get_sloc(1, 2))
+val sloc = root.p_get_sloc(3, 4)
+print(root.p_get_line_from_sloc(sloc))
+print(root.p_get_col_from_sloc(sloc))
+print("")
+
+# Enumeration properties
+print("=== Enumeration related properties")
+val color = root.p_get_color()
+print(color)
+print(root.p_color_id(color))
+print(root.p_color_id_with_default())
+print(root.p_color_id_with_default(color))
+print(root.p_color_id_with_default("green"))
+print("")
+
+# Array properties
+print("=== Array related properties")
+val int_array = root.p_get_int_array()
+print(int_array)
+print(root.p_int_array_length(int_array))
+print(root.p_int_array_elem(int_array, 1))
+
+val pair_array = root.p_get_pair_array()
+print(pair_array)
+print(root.p_pair_array_length(pair_array))
+print(root.p_pair_array_elem(pair_array, 0))
+print("")
