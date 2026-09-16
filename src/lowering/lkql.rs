@@ -22,8 +22,8 @@ use crate::{
     },
     diagnostics::{Diagnostic, DiagnosticCollector, Hint},
     errors::{
-        AMBIGUOUS_IMPORT, ErrorTemplate, INDEX_OUT_OF_BOUNDS, INVALID_SELECTOR_CALL, MISSING_TRAIT,
-        MODULE_NOT_FOUND, MULTIPLE_SPLAT_PATTERNS, NULL_DOT_RECEIVER, POS_AFTER_NAMED_ARGUMENT,
+        AMBIGUOUS_IMPORT, ErrorTemplate, INDEX_OUT_OF_BOUNDS, MISSING_TRAIT, MODULE_NOT_FOUND,
+        MULTIPLE_SPLAT_PATTERNS, NULL_DOT_RECEIVER, POS_AFTER_NAMED_ARGUMENT,
         PREVIOUS_NAMED_ARG_HINT, PREVIOUS_SPLAT_PATTERN_HINT, REGEX_SYNTAX_ERROR, REGEX_TOO_BIG,
         SUBPATTERN_AFTER_SPLAT, UNKNOWN_MEMBER, UNKNOWN_NODE_TYPE, WRONG_PARAM_TYPE, WRONG_TYPE,
     },
@@ -1585,29 +1585,18 @@ impl Node {
 
                 // The create the selector callee node
                 let lkql_selector_call = lkql_quantified_selector_call.f_selector_call()?;
-                let selector_callee = bn(
-                    loc(ctx, &lkql_selector_call),
-                    match &lkql_selector_call {
-                        LkqlNode::Identifier(i) => NodeVariant::ReadSymbol(id(ctx, &i.as_node())),
-                        LkqlNode::FunCall(fun_call) => {
-                            Self::lower_lkql_arguments(
-                                ctx,
-                                &fun_call.f_arguments()?,
-                                &mut positional_args,
-                                &mut named_args,
-                            )?;
-                            Self::lower_lkql_node(ctx, &fun_call.f_name()?)?.variant
-                        }
-                        _ => {
-                            ctx.diagnostics.add(Diagnostic::error_from_template::<&str>(
-                                &l,
-                                &INVALID_SELECTOR_CALL,
-                                &[],
-                            ));
-                            NodeVariant::NilLiteral
-                        }
-                    },
-                );
+                let selector_callee = match &lkql_selector_call {
+                    LkqlNode::FunCall(fun_call) => {
+                        Self::lower_lkql_arguments(
+                            ctx,
+                            &fun_call.f_arguments()?,
+                            &mut positional_args,
+                            &mut named_args,
+                        )?;
+                        Box::new(Self::lower_lkql_node(ctx, &fun_call.f_name()?)?)
+                    }
+                    n => Box::new(Self::lower_lkql_node(ctx, n)?),
+                };
 
                 // Create the node calling the selector value
                 let selector_call = n(

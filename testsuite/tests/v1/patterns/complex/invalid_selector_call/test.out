@@ -1,7 +1,7 @@
-Error: Invalid selector call
-   ╭─[ <working-dir>/script.lkql:2:23 ]
+Error: Error from the Lua engine
+   ╭─[ <working-dir>/script.lkql:2:27 ]
    │
  2 │ print(root is FooNode(any "a" is FooNode))
-   │                       ─────────┬────────  
-   │                                ╰────────── It must be either a name or a call expression
+   │                           ─┬─  
+   │                            ╰─── Attempt to call a string value
 ───╯
