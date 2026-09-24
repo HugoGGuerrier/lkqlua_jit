@@ -101,10 +101,10 @@ impl ExecutionUnit {
                     _ => unreachable!(),
                 }
             }
-            LkqlNode::AnonymousFunction(_) => ctx.next_lambda_name(),
-            LkqlNode::ListComprehension(_) => ctx.next_lazy_comprehension_name(),
-            LkqlNode::Query(_) => ctx.next_query_name(),
-            LkqlNode::NodePatternSelector(_) => ctx.next_selector_pattern_name(),
+            LkqlNode::AnonymousFunction(_)
+            | LkqlNode::ListComprehension(_)
+            | LkqlNode::Query(_)
+            | LkqlNode::NodePatternSelector(_) => ctx.next_anonymous_name(),
             _ => unreachable!(),
         };
 

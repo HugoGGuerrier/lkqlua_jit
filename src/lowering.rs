@@ -20,19 +20,8 @@ struct LoweringContext<'a: 'b, 'b, T> {
     /// children unit array.
     child_index_map: HashMap<T, u16>,
 
-    /// Counter of encountered lambdas, used for naming them.
-    lambda_counter: usize,
-
-    /// Counter of encountered list comprehensions, used for naming their
-    /// execution units.
-    lazy_comprehension_counter: usize,
-
-    /// Counter of encountered queries, used for naming their execution units.
-    query_counter: usize,
-
-    /// Counter of encountered selector sub-patterns, used for naming their
-    /// execution units.
-    selector_pattern_counter: usize,
+    /// Counter of anonymous functions, used to name them.
+    anonymous_function_counter: usize,
 
     /// Counter of created temporary values.
     tmp_counter: usize,
@@ -47,43 +36,16 @@ impl<'a: 'b, 'b, T> LoweringContext<'a, 'b, T> {
             execution_context,
             lowered_source,
             child_index_map: HashMap::new(),
-            lambda_counter: 0,
-            lazy_comprehension_counter: 0,
-            query_counter: 0,
-            selector_pattern_counter: 0,
+            anonymous_function_counter: 0,
             tmp_counter: 0,
             diagnostics: DiagnosticCollector::new(),
         }
     }
 
     /// Get the next available lambda name, incrementing the counter.
-    fn next_lambda_name(&mut self) -> String {
-        let res = format!("#lambda_{}", self.lambda_counter);
-        self.lambda_counter += 1;
-        res
-    }
-
-    /// Get the next available list comprehension name, incrementing the
-    /// counter.
-    fn next_lazy_comprehension_name(&mut self) -> String {
-        let res = format!("#lazy_comprehension_{}", self.lazy_comprehension_counter);
-        self.lazy_comprehension_counter += 1;
-        res
-    }
-
-    /// Get the next available query body name, incrementing the associated
-    /// counter.
-    fn next_query_name(&mut self) -> String {
-        let res = format!("#query_{}", self.query_counter);
-        self.query_counter += 1;
-        res
-    }
-
-    /// Get the next available name for a selector sub-pattern, incrementing
-    /// the counter.
-    fn next_selector_pattern_name(&mut self) -> String {
-        let res = format!("#selector_pattern_{}", self.selector_pattern_counter);
-        self.selector_pattern_counter += 1;
+    fn next_anonymous_name(&mut self) -> String {
+        let res = format!("#anonymous_{}", self.anonymous_function_counter);
+        self.anonymous_function_counter += 1;
         res
     }
 
