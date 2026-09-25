@@ -97,7 +97,7 @@ impl ExecutionUnit {
     fn pretty_print(&self, indent_level: usize) -> String {
         // Get images of the specific children
         let child_level = indent_level + 1;
-        let (name, mut pretty_children) = match &self.variant {
+        let (name, mut pretty_elements) = match &self.variant {
             ExecutionUnitVariant::Module { symbols, elements } => (
                 format!("Module \"{}\"", self.name),
                 vec![
@@ -143,8 +143,8 @@ impl ExecutionUnit {
             ),
         };
 
-        // Then append image of generic children
-        pretty_children.append(&mut vec![(
+        // Then, append image of children execution units
+        pretty_elements.push((
             "children_units",
             pretty_print_vec_helper(
                 &self
@@ -155,10 +155,10 @@ impl ExecutionUnit {
                     .collect::<Vec<_>>(),
                 indent_level,
             ),
-        )]);
+        ));
 
         // Finally pretty print all elements of the execution unit
-        pretty_print_node_helper(&(&name, &pretty_children), indent_level)
+        pretty_print_node_helper(&(&name, &pretty_elements), indent_level)
     }
 }
 
