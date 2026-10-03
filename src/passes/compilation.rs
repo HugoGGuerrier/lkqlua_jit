@@ -31,6 +31,8 @@ use crate::{
         ArithOperator, ArithOperatorVariant, CompOperator, CompOperatorVariant, ExecutionUnit,
         ExecutionUnitVariant, Identifier, LogicOperatorVariant, MiscOperatorVariant, Node,
         NodeVariant,
+    },
+    passes::{
         compilation::frame::{
             BindingData, ClosingKind, Frame, FrameVariant, SlotRange, UpValueTarget,
         },

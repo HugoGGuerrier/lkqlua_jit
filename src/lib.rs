@@ -30,6 +30,7 @@ pub mod errors;
 pub mod intermediate_tree;
 pub mod lowering;
 pub mod lua;
+pub mod passes;
 pub mod runtime;
 pub mod sources;
 

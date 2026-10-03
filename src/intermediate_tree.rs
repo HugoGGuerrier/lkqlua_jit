@@ -13,9 +13,6 @@ use std::{
     hash::Hash,
 };
 
-pub mod compilation;
-pub mod static_evaluation;
-
 const INDENT_STR: &str = "|  ";
 const EMPTY_STR: &str = "[EMPTY]";
 

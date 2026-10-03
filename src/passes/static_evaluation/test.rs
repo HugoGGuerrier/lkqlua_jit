@@ -6,8 +6,8 @@ use crate::{
     intermediate_tree::{
         ArithOperator, ArithOperatorVariant, CompOperator, CompOperatorVariant, Identifier,
         LogicOperator, LogicOperatorVariant, MiscOperator, MiscOperatorVariant, Node, NodeVariant,
-        static_evaluation::{ConstantValue, ConstantValueVariant},
     },
+    passes::static_evaluation::{ConstantValue, ConstantValueVariant},
     sources::{Location, SourceSection},
 };
 use regex::Regex;
