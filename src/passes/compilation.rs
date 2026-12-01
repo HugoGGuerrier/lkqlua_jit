@@ -1,4 +1,4 @@
-//! # Intermediate tree compilation module
+//! # Intermediate tree compilation pass
 //!
 //! This module contains all required operations to compile any intermediate tree into a
 //! [`ExtendedBytecodeUnit`].
@@ -60,12 +60,9 @@ const NAMED_ARGS_LOCAL_NAME: &str = "<named_args>";
 impl ExecutionUnit {
     /// Compile this execution unit as a LuaJIT bytecode buffer. The result of this function can be
     /// used to execute the semantics described by the execution unit with the LuaJIT engine.
-    pub fn compile(
-        &self,
-        globals: &HashSet<String>,
-    ) -> Result<ExtendedBytecodeUnit, DiagnosticCollector> {
+    pub fn compile(&self) -> Result<ExtendedBytecodeUnit, DiagnosticCollector> {
         // Open the initial compilation context and create the prototypes vector
-        let mut compile_context = CompilationContext::new(self, globals);
+        let mut compile_context = CompilationContext::new(self);
 
         // Compile the current execution unit
         self.internal_compile(&mut compile_context);
@@ -804,29 +801,8 @@ impl Node {
                 );
             }
 
-            // --- Lexical scope introduction
-            NodeVariant::InLexicalScope { local_symbols, expr } => {
-                ctx.open_lexical_frame(local_symbols);
-                expr.compile_as_value(ctx, result_slot);
-                ctx.close_lexical_frame();
-            }
-            NodeVariant::OutsideLexicalScope(expr) => {
-                // Ensure the current frame is a lexical one
-                assert!(matches!(ctx.frame.borrow().variant, FrameVariant::Lexical));
-
-                // Pop the current lexical frame and set its parent as the new current
-                let current_frame = ctx.frame.clone();
-                ctx.frame = current_frame.borrow().parent_frame.clone().unwrap();
-
-                // Compile the expression
-                Self::compile_as_value(expr, ctx, result_slot);
-
-                // Push the lexical frame again
-                ctx.frame = current_frame
-            }
-
             // --- Symbol introduction
-            NodeVariant::InitLocal { symbol, val } => {
+            NodeVariant::InitLocal { id, val } => {
                 // Create the birth label of the local variable
                 let birth_label = ctx.instructions.new_label();
 
@@ -849,9 +825,21 @@ impl Node {
                 // Set the result to unit
                 emit_global_read(ctx, Some(&self.origin_location), result_slot, G_UNIT);
             }
+            NodeVariant::Let { id, value, r#in } => {
+                // Get an access to the value and set it as a temporary
+                let value_access = value.compile_as_access(ctx, None);
+                ctx.let_bindings.insert(*id, value_access.slot());
+
+                // Compile the body
+                r#in.compile_as_value(ctx, result_slot);
+
+                // Release access the the value and remove it from temporaries table
+                ctx.let_bindings.remove(id);
+                value_access.release(ctx);
+            }
 
             // --- Symbol accesses
-            NodeVariant::ReadSymbol(identifier) => {
+            NodeVariant::ReadLocal(id) => {
                 // First try getting the symbol in the local frame
                 let maybe_local_binding =
                     ctx.frame.borrow().get_initialized_local(&identifier.text);
@@ -931,19 +919,7 @@ impl Node {
             }
 
             // --- Temporary values
-            NodeVariant::Let { id, value, r#in } => {
-                // Get an access to the value and set it as a temporary
-                let value_access = value.compile_as_access(ctx, None);
-                ctx.let_bindings.insert(*id, value_access.slot());
-
-                // Compile the body
-                r#in.compile_as_value(ctx, result_slot);
-
-                // Release access the the value and remove it from temporaries table
-                ctx.let_bindings.remove(id);
-                value_access.release(ctx);
-            }
-            NodeVariant::Read(id) => {
+            NodeVariant::ReadLetBinding(id) => {
                 let tmp_slot = *ctx
                     .let_bindings
                     .get(id)
@@ -1249,7 +1225,7 @@ impl Node {
                 res
             }
 
-            NodeVariant::Read(id) => {
+            NodeVariant::ReadLetBinding(id) => {
                 let tmp_slot = *ctx
                     .let_bindings
                     .get(id)
@@ -2376,9 +2352,6 @@ impl ValueAccess {
 
 /// This type is the main data holder during the compilation process.
 struct CompilationContext<'a> {
-    /// Symbols that are available as globals during the runtime.
-    globals: &'a HashSet<String>,
-
     /// The frame that is currently being used in the compilation process. This stores all
     /// information about local symbols, up-values and temporary slots.
     frame: Rc<RefCell<Frame>>,
@@ -2405,12 +2378,11 @@ struct CompilationContext<'a> {
 }
 
 impl<'a> CompilationContext<'a> {
-    fn new<'b>(unit: &'b ExecutionUnit, globals: &'b HashSet<String>) -> Self
+    fn new<'b>(unit: &'b ExecutionUnit) -> Self
     where
         'b: 'a,
     {
         Self {
-            globals,
             frame: Rc::new(RefCell::new(Frame::new(None))),
             let_bindings: HashMap::new(),
             unit,

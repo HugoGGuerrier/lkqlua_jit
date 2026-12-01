@@ -5,9 +5,13 @@
 //! represents the semantics of a program in an arborescent way while being low enough to easily
 //! compile to LuaJIT bytecode.
 
-use crate::{builtins::traits::BuiltinTrait, errors::ErrorTemplate, sources::SourceSection};
+use crate::{
+    builtins::traits::BuiltinTrait, errors::ErrorTemplate, passes::scoping::LocalId,
+    sources::SourceSection,
+};
 use regex::Regex;
 use std::{
+    collections::HashMap,
     fmt::{Debug, Display},
     hash::Hash,
 };
@@ -18,12 +22,17 @@ const EMPTY_STR: &str = "[EMPTY]";
 /// This type represents an intermediate execution unit. This is a part of code that can be executed
 /// such as functions or modules. This type is used to map parsing structures to the
 /// [`crate::bytecode::Prototype`] concept.
+#[derive(Debug)]
 pub struct ExecutionUnit {
     /// Source location that was used to create this function object.
     pub origin_location: SourceSection,
 
     /// Name of the execution unit.
     pub name: String,
+
+    /// All locals in this execution unit, each one being defined by its identifier and related to
+    /// its original name.
+    pub locals: HashMap<LocalId, Identifier>,
 
     /// List of children execution units.
     pub children_units: Vec<ExecutionUnit>,
@@ -32,14 +41,11 @@ pub struct ExecutionUnit {
     pub variant: ExecutionUnitVariant,
 }
 
+#[derive(Debug)]
 pub enum ExecutionUnitVariant {
     /// This variant represents an LKQL module. This execution unit perform all semantics of its
     /// elements and return a table associating each symbol of the module to its value.
     Module {
-        /// All symbols declared in this module, those are used to fill the result table and compute
-        /// the frame size.
-        symbols: Vec<Identifier>,
-
         /// All elements of the module (declarations and expressions).
         elements: Vec<Node>,
     },
@@ -49,7 +55,7 @@ pub enum ExecutionUnitVariant {
     /// [`Node::compile_as_value`] for more information.
     Function {
         /// Function parameters, each one being optionally associated to a default value.
-        params: Vec<(Identifier, Option<Node>)>,
+        params: Vec<(LocalId, Option<Node>)>,
 
         /// The body of the function, representing its semantics.
         body: Node,
@@ -60,7 +66,7 @@ pub enum ExecutionUnitVariant {
     RawCallable {
         /// Parameters of the execution unit, there is no possibility to provide default value for
         /// them.
-        params: Vec<Identifier>,
+        params: Vec<LocalId>,
 
         /// The body of the callable, result of its execution.
         body: Node,
@@ -73,15 +79,36 @@ impl Display for ExecutionUnit {
     }
 }
 
+impl PartialEq for ExecutionUnit {
+    fn eq(&self, other: &Self) -> bool {
+        self.origin_location == other.origin_location && self.name == other.name
+    }
+}
+
+impl Eq for ExecutionUnit {}
+
+impl Hash for ExecutionUnit {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.origin_location.hash(state);
+        self.name.hash(state);
+    }
+}
+
 impl ExecutionUnit {
     /// Create a new execution unit object.
     pub fn new(
         origin_location: SourceSection,
         name: String,
+        locals: HashMap<LocalId, Identifier>,
         children_units: Vec<ExecutionUnit>,
         variant: ExecutionUnitVariant,
     ) -> Self {
-        Self { origin_location, name, children_units, variant }
+        Self { origin_location, name, locals, children_units, variant }
+    }
+
+    /// Get the textual identifier associated to the provided local identifier.
+    fn get_local_identifier(&self, id: LocalId) -> &Identifier {
+        self.locals.get(&id).unwrap()
     }
 
     // --- Pretty printing
@@ -90,15 +117,9 @@ impl ExecutionUnit {
         // Get images of the specific children
         let child_level = indent_level + 1;
         let (name, mut pretty_elements) = match &self.variant {
-            ExecutionUnitVariant::Module { symbols, elements } => (
+            ExecutionUnitVariant::Module { elements } => (
                 format!("Module \"{}\"", self.name),
-                vec![
-                    (
-                        "symbols",
-                        format!("{:?}", symbols.iter().map(|i| &i.text).collect::<Vec<_>>()),
-                    ),
-                    ("elements", Node::pretty_print_vec(elements, child_level)),
-                ],
+                vec![("elements", Node::pretty_print_vec(elements, child_level))],
             ),
             ExecutionUnitVariant::Function { params, body } => (
                 format!("Function \"{}\"", self.name),
@@ -110,7 +131,7 @@ impl ExecutionUnit {
                                 .iter()
                                 .map(|(id, v)| {
                                     (
-                                        format!("\"{}\"", id.text),
+                                        format!("\"{}\"", self.get_local_identifier(*id).text),
                                         v.as_ref().map_or(String::from("None"), |n| {
                                             n.pretty_print(child_level + 1)
                                         }),
@@ -128,12 +149,36 @@ impl ExecutionUnit {
                 vec![
                     (
                         "params",
-                        format!("{:?}", params.iter().map(|i| &i.text).collect::<Vec<_>>()),
+                        format!(
+                            "{:?}",
+                            params
+                                .iter()
+                                .map(|i| &self.get_local_identifier(*i).text)
+                                .collect::<Vec<_>>()
+                        ),
                     ),
                     ("body", body.pretty_print(child_level)),
                 ],
             ),
         };
+
+        // Insert the image of locals defined in the execution unit
+        let mut local_images = self.locals.iter().collect::<Vec<_>>();
+        local_images.sort_by(|(_, ln), (_, rn)| ln.text.cmp(&rn.text));
+        pretty_elements.insert(
+            0,
+            (
+                "locals",
+                format!(
+                    "[{}]",
+                    local_images
+                        .into_iter()
+                        .map(|(i, n)| format!("{n}: {i}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            ),
+        );
 
         // Then, append image of children execution units
         pretty_elements.push((
@@ -242,35 +287,23 @@ pub enum NodeVariant {
         body_index: u16,
     },
 
-    // --- Lexical scope introduction / escaping
-    InLexicalScope {
-        local_symbols: Vec<Identifier>,
-        expr: Box<Node>,
-    },
-    OutsideLexicalScope(Box<Node>),
-
     // --- Symbol introduction
     InitLocal {
-        symbol: Identifier,
+        id: LocalId,
         val: Box<Node>,
     },
     InitLocalFun(u16),
-
-    // --- Symbol access
-    ReadSymbol(Identifier),
-    ReadChildUnit(u16),
-
-    // --- Let expression
-    /// This node should be used to introduce an identified value in the tree. The provided value is
-    /// going to be evaluated once an may be referenced elsewhere in the sub-tree with the
-    /// [`Self::Read`] node variant.
     Let {
         id: usize,
         value: Box<Node>,
         r#in: Box<Node>,
     },
-    /// Read the value identified by the provided [`usize`].
-    Read(usize),
+
+    // --- Symbol access
+    ReadGlobal(String),
+    ReadLocal(LocalId),
+    ReadLetBinding(usize),
+    ReadChildUnit(u16),
 
     // --- Type checkers
     InstanceOf {
@@ -301,6 +334,186 @@ pub enum NodeVariant {
     ObjectLiteral(Vec<(Identifier, Node)>),
 }
 
+impl PartialEq for Node {
+    fn eq(&self, other: &Self) -> bool {
+        self.origin_location == other.origin_location && self.variant == other.variant
+    }
+}
+
+impl PartialEq for NodeVariant {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::CallExpr {
+                    callee: l_callee,
+                    positional_args: l_positional_args,
+                    named_args: l_named_args,
+                },
+                Self::CallExpr {
+                    callee: r_callee,
+                    positional_args: r_positional_args,
+                    named_args: r_named_args,
+                },
+            ) => {
+                l_callee == r_callee
+                    && l_positional_args == r_positional_args
+                    && l_named_args == r_named_args
+            }
+            (
+                Self::DottedExpr { prefix: l_prefix, suffix: l_suffix },
+                Self::DottedExpr { prefix: r_prefix, suffix: r_suffix },
+            ) => l_prefix == r_prefix && l_suffix == r_suffix,
+            (Self::LengthExpr(l_operant), Self::LengthExpr(r_operand)) => l_operant == r_operand,
+            (
+                Self::IndexExpr { indexed_val: l_indexed_val, index: l_index },
+                Self::IndexExpr { indexed_val: r_indexed_val, index: r_index },
+            ) => l_indexed_val == r_indexed_val && l_index == r_index,
+            (
+                Self::InClause { value: l_value, collection: l_collection },
+                Self::InClause { value: r_value, collection: r_collection },
+            ) => l_value == r_value && l_collection == r_collection,
+            (
+                Self::IfExpr {
+                    condition: l_condition,
+                    consequence: l_consequence,
+                    alternative: l_alternative,
+                },
+                Self::IfExpr {
+                    condition: r_condition,
+                    consequence: r_consequence,
+                    alternative: r_alternative,
+                },
+            ) => {
+                l_condition == r_condition
+                    && l_consequence == r_consequence
+                    && l_alternative == r_alternative
+            }
+            (
+                Self::BlockExpr { body: l_body, val: l_val },
+                Self::BlockExpr { body: r_body, val: r_val },
+            ) => l_body == r_body && l_val == r_val,
+            (
+                Self::ArithBinOp { left: l_left, operator: l_operator, right: l_right },
+                Self::ArithBinOp { left: r_left, operator: r_operator, right: r_right },
+            ) => l_left == r_left && l_operator == r_operator && l_right == r_right,
+            (
+                Self::LogicBinOp { left: l_left, operator: l_operator, right: l_right },
+                Self::LogicBinOp { left: r_left, operator: r_operator, right: r_right },
+            ) => l_left == r_left && l_operator == r_operator && l_right == r_right,
+            (
+                Self::CompBinOp { left: l_left, operator: l_operator, right: l_right },
+                Self::CompBinOp { left: r_left, operator: r_operator, right: r_right },
+            ) => l_left == r_left && l_operator == r_operator && l_right == r_right,
+            (
+                Self::MiscBinOp { left: l_left, operator: l_operator, right: l_right },
+                Self::MiscBinOp { left: r_left, operator: r_operator, right: r_right },
+            ) => l_left == r_left && l_operator == r_operator && l_right == r_right,
+            (
+                Self::ArithUnOp { operator: l_operator, operand: l_operand },
+                Self::ArithUnOp { operator: r_operator, operand: r_operand },
+            ) => l_operator == r_operator && l_operand == r_operand,
+            (
+                Self::LogicUnOp { operator: l_operator, operand: l_operand },
+                Self::LogicUnOp { operator: r_operator, operand: r_operand },
+            ) => l_operator == r_operator && l_operand == r_operand,
+            (
+                Self::LazyComprehension {
+                    source_iterables: l_source_iterables,
+                    body_index: l_body_index,
+                },
+                Self::LazyComprehension {
+                    source_iterables: r_source_iterables,
+                    body_index: r_body_index,
+                },
+            ) => l_source_iterables == r_source_iterables && l_body_index == r_body_index,
+            (
+                Self::SelectorInstantiation {
+                    root: l_root,
+                    depth: l_depth,
+                    min_depth: l_min_depth,
+                    max_depth: l_max_depth,
+                    body_index: l_body_index,
+                },
+                Self::SelectorInstantiation {
+                    root: r_root,
+                    depth: r_depth,
+                    min_depth: r_min_depth,
+                    max_depth: r_max_depth,
+                    body_index: r_body_index,
+                },
+            ) => {
+                l_root == r_root
+                    && l_depth == r_depth
+                    && l_min_depth == r_min_depth
+                    && l_max_depth == r_max_depth
+                    && l_body_index == r_body_index
+            }
+            (
+                Self::InitLocal { id: l_id, val: l_val },
+                Self::InitLocal { id: r_id, val: r_val },
+            ) => l_id == r_id && l_val == r_val,
+            (Self::InitLocalFun(l_index), Self::InitLocalFun(r_index)) => l_index == r_index,
+            (
+                Self::Let { id: l_id, value: l_value, r#in: l_r },
+                Self::Let { id: r_id, value: r_value, r#in: r_r },
+            ) => l_id == r_id && l_value == r_value && l_r == r_r,
+            (Self::ReadGlobal(l_name), Self::ReadGlobal(r_name)) => l_name == r_name,
+            (Self::ReadLocal(l_id), Self::ReadLocal(r_id)) => l_id == r_id,
+            (Self::ReadLetBinding(l_id), Self::ReadLetBinding(r_id)) => l_id == r_id,
+            (Self::ReadChildUnit(l_index), Self::ReadChildUnit(r_index)) => l_index == r_index,
+            (
+                Self::InstanceOf {
+                    expression: l_expression,
+                    expected_type_tag: l_expected_type_tag,
+                },
+                Self::InstanceOf {
+                    expression: r_expression,
+                    expected_type_tag: r_expected_type_tag,
+                },
+            ) => l_expression == r_expression && l_expected_type_tag == r_expected_type_tag,
+            (
+                Self::HasTrait { expression: l_expression, expected_trait: l_expected_trait },
+                Self::HasTrait { expression: r_expression, expected_trait: r_expected_trait },
+            ) => l_expression == r_expression && l_expected_trait == r_expected_trait,
+            (
+                Self::RuntimeError {
+                    error_template: l_error_template,
+                    message_args: l_message_args,
+                },
+                Self::RuntimeError {
+                    error_template: r_error_template,
+                    message_args: r_message_args,
+                },
+            ) => l_error_template == r_error_template && l_message_args == r_message_args,
+            (Self::BoolLiteral(l_v), Self::BoolLiteral(r_v)) => l_v == r_v,
+            (Self::IntLiteral(l_v), Self::IntLiteral(r_v)) => l_v == r_v,
+            (Self::StringLiteral(l_v), Self::StringLiteral(r_v)) => l_v == r_v,
+            (Self::PatternLiteral(l_v), Self::PatternLiteral(r_v)) => l_v.as_str() == r_v.as_str(),
+            (Self::TupleLiteral(l_v), Self::TupleLiteral(r_v)) => l_v == r_v,
+            (Self::ListLiteral(l_v), Self::ListLiteral(r_v)) => l_v == r_v,
+            (Self::ObjectLiteral(l_v), Self::ObjectLiteral(r0)) => l_v == r0,
+            _ => core::mem::discriminant(self) == core::mem::discriminant(other),
+        }
+    }
+}
+
+impl Eq for Node {}
+
+impl Eq for NodeVariant {}
+
+impl Hash for Node {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.origin_location.hash(state);
+        self.variant.hash(state);
+    }
+}
+
+impl Hash for NodeVariant {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        core::mem::discriminant(self).hash(state);
+    }
+}
+
 impl Node {
     /// Create a new intermediate node object.
     pub fn new(origin_location: SourceSection, variant: NodeVariant) -> Self {
@@ -310,6 +523,58 @@ impl Node {
     /// Create a new node, with the same location as this one, with the provided variant.
     pub fn related_node(&self, variant: NodeVariant) -> Self {
         Self::new(self.origin_location, variant)
+    }
+
+    // --- Generic iteration
+
+    /// Get all children of the node
+    pub fn children(&self) -> Vec<&Node> {
+        match &self.variant {
+            NodeVariant::CallExpr { callee, positional_args, named_args } => {
+                let mut res =
+                    Vec::<&Node>::with_capacity(positional_args.len() + named_args.len() + 1);
+                res.push(callee);
+                positional_args.iter().for_each(|n| res.push(n));
+                named_args.iter().for_each(|(_, n)| res.push(n));
+                res
+            }
+            NodeVariant::DottedExpr { prefix, .. } => vec![prefix],
+            NodeVariant::LengthExpr(node) => vec![node],
+            NodeVariant::IndexExpr { indexed_val, index } => vec![indexed_val, index],
+            NodeVariant::InClause { value, collection } => vec![value, collection],
+            NodeVariant::IfExpr { condition, consequence, alternative } => {
+                vec![condition, consequence, alternative]
+            }
+            NodeVariant::BlockExpr { body, val } => {
+                let mut res = Vec::with_capacity(body.len() + 1);
+                body.iter().for_each(|n| res.push(n));
+                res.push(val);
+                res
+            }
+            NodeVariant::ArithBinOp { left, right, .. }
+            | NodeVariant::LogicBinOp { left, right, .. }
+            | NodeVariant::CompBinOp { left, right, .. }
+            | NodeVariant::MiscBinOp { left, right, .. } => vec![left, right],
+            NodeVariant::ArithUnOp { operand, .. } | NodeVariant::LogicUnOp { operand, .. } => {
+                vec![operand]
+            }
+            NodeVariant::LazyComprehension { source_iterables, .. } => {
+                source_iterables.iter().collect()
+            }
+            NodeVariant::SelectorInstantiation { root, depth, min_depth, max_depth, .. } => {
+                vec![root, depth, min_depth, max_depth]
+            }
+            NodeVariant::InitLocal { val, .. } => vec![val],
+            NodeVariant::Let { value, r#in, .. } => vec![value, r#in],
+            NodeVariant::InstanceOf { expression, .. }
+            | NodeVariant::HasTrait { expression, .. } => vec![expression],
+            NodeVariant::RuntimeError { message_args, .. } => message_args.iter().collect(),
+            NodeVariant::TupleLiteral(nodes) | NodeVariant::ListLiteral(nodes) => {
+                nodes.iter().collect()
+            }
+            NodeVariant::ObjectLiteral(items) => items.iter().map(|(_, n)| n).collect(),
+            _ => vec![],
+        }
     }
 
     // --- Pretty printing
@@ -435,44 +700,30 @@ impl Node {
                     ("body_index", body_index.to_string()),
                 ],
             ),
-            NodeVariant::InLexicalScope { local_symbols, expr } => (
-                "InLexicalScope",
-                &[
-                    (
-                        "symbols",
-                        format!("{:?}", local_symbols.iter().map(|i| &i.text).collect::<Vec<_>>()),
-                    ),
-                    ("expr", expr.pretty_print(child_level)),
-                ],
-            ),
-            NodeVariant::OutsideLexicalScope(expr) => {
-                ("OutsideLexicalScope", &[("expr", expr.pretty_print(child_level))])
-            }
-            NodeVariant::InitLocal { symbol, val } => (
+            NodeVariant::InitLocal { id, val } => (
                 "InitLocal",
                 &[
-                    ("symbol", format!("\"{}\"", symbol.text)),
+                    ("id", id.to_string()),
                     ("val", val.pretty_print(child_level)),
                 ],
             ),
             NodeVariant::InitLocalFun(child_index) => {
                 ("InitLocalFun", &[("child_index", child_index.to_string())])
             }
-            NodeVariant::ReadSymbol(symbol) => {
-                ("ReadSymbol", &[("symbol", format!("\"{}\"", symbol.text))])
-            }
-            NodeVariant::ReadChildUnit(child_index) => {
-                ("ReadChildUnit", &[("child_index", child_index.to_string())])
-            }
             NodeVariant::Let { id, value, r#in } => (
                 "Let",
                 &[
-                    ("id", format!("\"{id}\"")),
+                    ("id", id.to_string()),
                     ("value", value.pretty_print(child_level)),
                     ("in", r#in.pretty_print(child_level)),
                 ],
             ),
-            NodeVariant::Read(id) => ("Read", &[("id", format!("\"{id}\""))]),
+            NodeVariant::ReadGlobal(name) => ("ReadGlobal", &[("name", name.clone())]),
+            NodeVariant::ReadLocal(id) => ("ReadLocal", &[("id", id.to_string())]),
+            NodeVariant::ReadLetBinding(id) => ("ReadLetBinding", &[("id", id.to_string())]),
+            NodeVariant::ReadChildUnit(child_index) => {
+                ("ReadChildUnit", &[("child_index", child_index.to_string())])
+            }
             NodeVariant::InstanceOf { expression, expected_type_tag } => (
                 "InstanceOf",
                 &[

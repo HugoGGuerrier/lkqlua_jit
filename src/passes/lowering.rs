@@ -1,4 +1,4 @@
-//! # Source lowering module
+//! # Source lowering pass
 //!
 //! This module is the base of the source lowering process. Its purpose is to hold all common logics
 //! used by source lowering passes.
@@ -12,14 +12,22 @@ use crate::{
     diagnostics::{Diagnostic, DiagnosticCollector},
     errors::{ErrorTemplate, MISSING_TRAIT, WRONG_PARAM_TYPE, WRONG_TYPE},
     intermediate_tree::{CompOperator, CompOperatorVariant, Identifier, Node, NodeVariant},
+    passes::scoping::{BindingData, LocalId, ScopeRc},
     sources::{SourceId, SourceSection},
 };
-use std::{collections::HashMap, fmt::Display, hash::Hash};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt::Display,
+    hash::Hash,
+};
 
 pub mod lkql;
 
 /// Context that holds information during a lowering pass.
-struct LoweringContext<'a: 'b, 'b, T> {
+struct LoweringContext<'a: 'b, 'b, T: Display + Eq + Hash + Clone> {
+    /// The list of diagnostics emitted during the lowering.
+    diagnostics: &'a mut DiagnosticCollector,
+
     /// Execution context the lowering takes place in.
     execution_context: &'a ExecutionContext<'b>,
 
@@ -29,25 +37,36 @@ struct LoweringContext<'a: 'b, 'b, T> {
     /// Map each execution unit declaration node to the its index in its parent children unit array.
     child_index_map: HashMap<T, u16>,
 
+    /// Symbols that are available as globals during the runtime.
+    globals: &'a HashSet<String>,
+
+    /// Current scope we're working in.
+    scope: ScopeRc<T>,
+
     /// Counter of anonymous functions, used to name them.
     anonymous_function_counter: usize,
 
     /// Counter of created temporary values.
     tmp_counter: usize,
-
-    /// The list of diagnostics emitted during the lowering.
-    diagnostics: DiagnosticCollector,
 }
 
-impl<'a: 'b, 'b, T> LoweringContext<'a, 'b, T> {
-    pub fn new(execution_context: &'a ExecutionContext, lowered_source: SourceId) -> Self {
+impl<'a: 'b, 'b, T: Display + Eq + Hash + Clone> LoweringContext<'a, 'b, T> {
+    pub fn new(
+        diagnostics: &'a mut DiagnosticCollector,
+        execution_context: &'a ExecutionContext,
+        lowered_source: SourceId,
+        globals: &'a HashSet<String>,
+        scope: ScopeRc<T>,
+    ) -> Self {
         Self {
+            diagnostics,
             execution_context,
             lowered_source,
             child_index_map: HashMap::new(),
+            globals,
+            scope,
             anonymous_function_counter: 0,
             tmp_counter: 0,
-            diagnostics: DiagnosticCollector::new(),
         }
     }
 
@@ -64,6 +83,38 @@ impl<'a: 'b, 'b, T> LoweringContext<'a, 'b, T> {
         self.tmp_counter += 1;
         res
     }
+
+    /// Enter the scope designated by the provided `opener`. This function assumes that the provided
+    /// `opener` opens a new scope child to the current one.
+    fn enter_scope(&mut self, opener: &T) {
+        let child_scope = self.scope.borrow().get_child(opener);
+        self.scope = child_scope;
+    }
+
+    /// Exit the current scope, restoring its parent.
+    fn exit_scope(&mut self) {
+        let parent_scope = self
+            .scope
+            .borrow()
+            .parent
+            .as_ref()
+            .unwrap()
+            .upgrade()
+            .unwrap();
+        self.scope = parent_scope;
+    }
+
+    /// Get the binding data associated to the provided binding name, going recursively through
+    /// parent scopes.
+    fn get_binding(&self, name: &str) -> Option<BindingData<T>> {
+        self.scope.borrow().get_binding(name)
+    }
+
+    /// Get the local identifier associated to the provided binding name, assuming this name exists
+    /// in scopes.
+    fn get_binding_id(&self, name: &str) -> LocalId {
+        self.get_binding(name).unwrap().id
+    }
 }
 
 // ----- Lowering helpers -----
@@ -71,15 +122,15 @@ impl<'a: 'b, 'b, T> LoweringContext<'a, 'b, T> {
 impl Node {
     /// Wrap the current node using the provided wrapper creation function, propagating all
     /// information in the current node to the wrapper.
-    fn with_wrapper<F>(self, create_wrapper: F) -> Result<Self, Box<Diagnostic>>
+    fn with_wrapper<F>(self, create_wrapper: F) -> Result<Self, Diagnostic>
     where
-        F: FnOnce(Self) -> Result<NodeVariant, Box<Diagnostic>>,
+        F: FnOnce(Self) -> Result<NodeVariant, Diagnostic>,
     {
         Ok(n(self.origin_location, create_wrapper(self)?))
     }
 
     /// Wrap the node in a type requirement one.
-    fn with_type_requirement<T: Display + Hash + Eq>(
+    fn with_type_requirement<T: Display + Eq + Hash + Clone>(
         self,
         ctx: &mut LoweringContext<T>,
         required_type: &'static BuiltinType,
@@ -99,11 +150,11 @@ impl Node {
         )
     }
 
-    fn with_param_type_requirement<T: Display + Hash + Eq>(
+    fn with_param_type_requirement<T: Display + Eq + Hash + Clone>(
         self,
         ctx: &mut LoweringContext<T>,
         required_type: &'static BuiltinType,
-        param_name: String,
+        param_name: &str,
     ) -> Self {
         let l = self.origin_location;
         type_requirement_helper(
@@ -114,7 +165,7 @@ impl Node {
             |actual| {
                 vec![
                     n(l, NodeVariant::StringLiteral(String::from(required_type.display_name()))),
-                    n(l, NodeVariant::StringLiteral(param_name)),
+                    n(l, NodeVariant::StringLiteral(String::from(param_name))),
                     actual,
                 ]
             },
@@ -122,7 +173,7 @@ impl Node {
     }
 
     /// Wrap the node in a trait requirement one.
-    fn with_trait_requirement<T: Display + Hash + Eq>(
+    fn with_trait_requirement<T: Display + Eq + Hash + Clone>(
         self,
         ctx: &mut LoweringContext<T>,
         required_trait: &'static BuiltinTrait,
@@ -179,7 +230,7 @@ impl Node {
 
     /// Wrap the provided node in a call to method named `method_name` on the value represented by
     /// this node with provided arguments.
-    fn with_method_call<T: Display + Hash + Eq>(
+    fn with_method_call<T: Display + Eq + Hash + Clone>(
         self,
         ctx: &mut LoweringContext<T>,
         method_name: &str,
@@ -190,10 +241,10 @@ impl Node {
 
         // Create or get temporary valid id and reference for the dispatching parameter
         let (dispatching_arg_id, dispatching_arg_ref) = match &self.variant {
-            NodeVariant::Read(id) => (*id, self.clone()),
+            NodeVariant::ReadLetBinding(id) => (*id, self.clone()),
             _ => {
                 let id = ctx.new_tmp_id();
-                (id, n(l, NodeVariant::Read(id)))
+                (id, n(l, NodeVariant::ReadLetBinding(id)))
             }
         };
 
@@ -215,7 +266,7 @@ impl Node {
         );
 
         // If required, wraps the result node in a let-in one
-        if matches!(&self.variant, NodeVariant::Read(_)) {
+        if matches!(&self.variant, NodeVariant::ReadLetBinding(_)) {
             res
         } else {
             res.with_let(dispatching_arg_id, self)
@@ -225,7 +276,7 @@ impl Node {
 
 /// Util function to emit a type checking node that raise an error in case of failure.
 fn type_requirement_helper<
-    T: Display + Hash + Eq,
+    T: Display + Eq + Hash + Clone,
     F: Fn(Box<Node>) -> NodeVariant,
     G: FnOnce(Node) -> Vec<Node>,
 >(
@@ -238,7 +289,7 @@ fn type_requirement_helper<
     // Create working variables
     let l = node.origin_location;
     let checked_value_id = ctx.new_tmp_id();
-    let checked_value_ref = bn(l, NodeVariant::Read(checked_value_id));
+    let checked_value_ref = bn(l, NodeVariant::ReadLetBinding(checked_value_id));
 
     // Create the list of error template arguments
     let message_args = error_args_creator(n(

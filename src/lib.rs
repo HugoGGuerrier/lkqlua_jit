@@ -9,6 +9,7 @@ use crate::{
     engine::{Engine, analysis_lib::NodeTypeRepo},
     intermediate_tree::ExecutionUnit,
     lua::{get_string, next, pop, push_nil, set_global},
+    passes::scoping::lkql,
     sources::{SourceId, SourceRepository},
 };
 use clap::ValueEnum;
@@ -28,7 +29,6 @@ pub mod diagnostics;
 pub mod engine;
 pub mod errors;
 pub mod intermediate_tree;
-pub mod lowering;
 pub mod lua;
 pub mod passes;
 pub mod runtime;
@@ -166,7 +166,11 @@ impl<'a> ExecutionContext<'a> {
     ///
     /// This method may panic if:
     ///   * There is no source corresponding to the provided identifier
-    fn parse_source(&mut self, source: SourceId) -> Result<(), DiagnosticCollector> {
+    fn parse_source(
+        &mut self,
+        diagnostics: &mut DiagnosticCollector,
+        source: SourceId,
+    ) -> Result<(), Diagnostic> {
         if !self.parsing_cache.contains_key(&source) {
             // We know that the source hasn't been parsed before, so do it now
             let src = self.source_repo.get_source_by_id(source).unwrap();
@@ -182,11 +186,9 @@ impl<'a> ExecutionContext<'a> {
             // Check parsing diagnostics
             let lkql_parsing_diags = unit.diagnostics().map_err(Diagnostic::from)?;
             if !lkql_parsing_diags.is_empty() {
-                let mut diagnostics = DiagnosticCollector::new();
                 for lkql_diag in &lkql_parsing_diags {
                     diagnostics.add(Diagnostic::from_lkql_diagnostic(source, lkql_diag));
                 }
-                return Err(diagnostics);
             }
 
             // If required, display the parsing tree
@@ -224,14 +226,35 @@ impl<'a> ExecutionContext<'a> {
             // compilation.
             let mut time_point: Instant;
 
-            // Parse the source file
-            self.parse_source(source)?;
-            let unit = self.parsing_cache.get(&source).unwrap();
-            let root = unit.root().map_err(Diagnostic::from)?.unwrap();
+            // Create the diagnostics collector
+            let mut diagnostics = DiagnosticCollector::new();
+
+            // Parse the source file and check potential errors
+            self.parse_source(&mut diagnostics, source)?;
+            if diagnostics.has_error() {
+                return Err(diagnostics);
+            }
+
+            // Get the root node of the parse source
+            let root = self
+                .parsing_cache
+                .get(&source)
+                .unwrap()
+                .root()
+                .map_err(Diagnostic::from)?
+                .unwrap();
 
             // Lower the parsing tree
             time_point = Instant::now();
-            let lowering_tree = ExecutionUnit::lower_lkql_node(self, source, &root)?;
+            let scope = lkql::create_and_populate(&mut diagnostics, source, &root)?;
+            let lowering_tree = ExecutionUnit::lower_lkql_node(
+                &mut diagnostics,
+                self,
+                source,
+                self.get_globals(),
+                scope,
+                &root,
+            )?;
             self.get_timings_for_source(source).lowering = time_point.elapsed();
 
             // If required, display the lowered tree
@@ -242,7 +265,7 @@ impl<'a> ExecutionContext<'a> {
 
             // Compile the lowering tree to the extended bytecode format
             time_point = Instant::now();
-            let extended_bytecode_unit = lowering_tree.compile(self.get_globals())?;
+            let extended_bytecode_unit = lowering_tree.compile()?;
             self.get_timings_for_source(source).compilation = time_point.elapsed();
 
             // Transform the extended bytecode unit into a standard bytecode unit

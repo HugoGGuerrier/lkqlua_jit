@@ -53,16 +53,12 @@ impl Node {
             NodeVariant::InitLocal { .. } => Some(&unit::TYPE),
             NodeVariant::InitLocalFun { .. } => Some(&unit::TYPE),
 
-            // --- Recursive nodes
-            NodeVariant::InLexicalScope { expr, .. } => expr.expr_type_with_context(ctx),
-            NodeVariant::OutsideLexicalScope(expr) => expr.expr_type_with_context(ctx),
-
             // --- Let-in
             NodeVariant::Let { id, value, r#in } => {
                 ctx.let_bindings.insert(*id, value);
                 r#in.expr_type_with_context(ctx)
             }
-            NodeVariant::Read(id) => {
+            NodeVariant::ReadLetBinding(id) => {
                 if let Some(n) = ctx.let_bindings.get(id) {
                     n.expr_type_with_context(ctx)
                 } else {
@@ -335,7 +331,7 @@ impl Node {
                     ctx.let_bindings.insert(*id, value);
                     eval_as_constant_variant(ctx, r#in)
                 }
-                NodeVariant::Read(id) => {
+                NodeVariant::ReadLetBinding(id) => {
                     if let Some(n) = ctx.let_bindings.get(id) {
                         eval_as_constant_variant(ctx, n)
                     } else {

@@ -18,8 +18,8 @@ pub const UNKNOWN_SYMBOL: ErrorTemplate = ErrorTemplate {
 
 pub const UNINITIALIZED_SYMBOL: ErrorTemplate = ErrorTemplate {
     id: UNKNOWN_SYMBOL.id + 1,
-    title: "Closed value not initialized",
-    message_template: "The closed value \"{}\" is not initialized at this stage",
+    title: "Value not initialized",
+    message_template: "The value of \"{}\" is not initialized at this stage",
 };
 
 /// Error when trying to add an already existing symbol.
@@ -279,6 +279,14 @@ pub struct ErrorTemplate {
     pub title: &'static str,
     message_template: &'static str,
 }
+
+impl PartialEq for ErrorTemplate {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for ErrorTemplate {}
 
 impl ErrorTemplate {
     /// Render the message template with the provided arguments. This function panics if the

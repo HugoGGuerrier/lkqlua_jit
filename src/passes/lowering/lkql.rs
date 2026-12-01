@@ -24,14 +24,21 @@ use crate::{
         AMBIGUOUS_IMPORT, INDEX_OUT_OF_BOUNDS, MODULE_NOT_FOUND, MULTIPLE_SPLAT_PATTERNS,
         NULL_DOT_RECEIVER, POS_AFTER_NAMED_ARGUMENT, PREVIOUS_NAMED_ARG_HINT,
         PREVIOUS_SPLAT_PATTERN_HINT, REGEX_SYNTAX_ERROR, REGEX_TOO_BIG, SUBPATTERN_AFTER_SPLAT,
-        UNKNOWN_MEMBER, UNKNOWN_NODE_TYPE,
+        UNKNOWN_MEMBER, UNKNOWN_NODE_TYPE, UNKNOWN_SYMBOL,
     },
     intermediate_tree::{
         ArithOperator, ArithOperatorVariant, CompOperator, CompOperatorVariant, ExecutionUnit,
         ExecutionUnitVariant, Identifier, LogicOperator, LogicOperatorVariant, MiscOperator,
         MiscOperatorVariant, Node, NodeVariant,
     },
-    lowering::{LoweringContext, bn, id_str, n, unescape_string},
+    passes::{
+        DEPTH_NAME, ELEM_NAME, MAX_DEPTH_NAME, MIN_DEPTH_NAME, ROOT_NAME, THIS_NAME,
+        lowering::{LoweringContext, bn, id_str, n, unescape_string},
+        scoping::{
+            BindingData, ScopeRc,
+            lkql::{children_in_node_scope, children_in_parent_scope, starts_execution_unit},
+        },
+    },
     runtime::G_LKQL_IMPORT,
     sources::{Location, SourceId, SourceSection},
 };
@@ -39,10 +46,12 @@ use liblkqllang::{BaseFunction, LkqlNode};
 use regex::Regex;
 use std::{
     cmp,
-    collections::{BTreeSet, HashSet},
+    collections::{BTreeSet, HashMap, HashSet},
     env,
     path::{Path, PathBuf},
 };
+
+// ----- Lowering handling -----
 
 impl ExecutionUnit {
     /// Lower the provided LKQL node as an intermediate [`ExecutionUnit`]. The provided node MUST be
@@ -55,32 +64,27 @@ impl ExecutionUnit {
     ///
     /// If there is errors during the lowering of LKQL source, this function returns a
     /// [`Result::Err`] which contains all diagnostics.
-    pub fn lower_lkql_node(
+    pub(crate) fn lower_lkql_node(
+        diagnostics: &mut DiagnosticCollector,
         execution_context: &ExecutionContext,
         source: SourceId,
+        globals: &HashSet<String>,
+        scope: ScopeRc<LkqlNode>,
         node: &LkqlNode,
-    ) -> Result<Self, DiagnosticCollector> {
-        let mut lowering_context = LoweringContext::new(execution_context, source);
-        match Self::internal_lower_lkql_node(node, &mut lowering_context) {
-            Ok(res) => {
-                if lowering_context.diagnostics.is_empty() {
-                    Ok(res)
-                } else {
-                    Err(lowering_context.diagnostics)
-                }
-            }
-            Err(diag) => {
-                lowering_context.diagnostics.add(*diag);
-                Err(lowering_context.diagnostics)
-            }
-        }
+    ) -> Result<Self, Diagnostic> {
+        // Create the context used to lower the LKQL source
+        let mut lowering_context =
+            LoweringContext::new(diagnostics, execution_context, source, globals, scope);
+
+        // Then, lower the LKQL source by recursing on all its nodes
+        return Ok(Self::internal_lower_lkql_node(&mut lowering_context, node)?);
     }
 
     /// Internal function to lower an [`LkqlNode`] to an [`ExecutionUnit`].
     fn internal_lower_lkql_node(
-        node: &LkqlNode,
         ctx: &mut LoweringContext<LkqlNode>,
-    ) -> Result<Self, Box<Diagnostic>> {
+        node: &LkqlNode,
+    ) -> Result<Self, Diagnostic> {
         // Create the origin location of the execution unit
         let l = loc(ctx, node);
 
@@ -108,22 +112,36 @@ impl ExecutionUnit {
         };
 
         // Fetch all children units in this execution unit
-        let mut local_units = Vec::new();
-        all_local_execution_units(node, &mut local_units)?;
+        let local_unit_starts = local_execution_unit_starts(node)?;
 
         // Iterate over all children execution units to lower them and to associate each one to an
         // index in the children units vector. This needs to be done before the lowering of the unit
         // itself.
         let mut children_units = Vec::new();
-        for unit in &local_units {
-            ctx.child_index_map
-                .insert(unit.clone(), children_units.len() as u16);
-            children_units.push(Self::internal_lower_lkql_node(unit, ctx)?);
+        for unit in local_unit_starts {
+            // Get the index of the unit to lower
+            let unit_index = children_units.len() as u16;
+
+            // Enter the child scope
+            let previous_scope = ctx.scope.clone();
+            ctx.scope = previous_scope.borrow().get_child(&unit);
+
+            // Lower the child and insert it in the child index map
+            children_units.push(Self::internal_lower_lkql_node(ctx, &unit)?);
+            ctx.child_index_map.insert(unit, unit_index);
+
+            // Exit the child scope
+            ctx.scope = previous_scope;
+
+            // Finally, assert that the maximum number of child isn't exceeded
             assert!(
                 children_units.len() < u16::MAX as usize,
                 "Too many children execution units"
             );
         }
+
+        // Fetch all bindings local to this execution unit
+        let locals = local_bindings(ctx, &ctx.scope);
 
         // Create the variant part of the result
         let variant = match &node {
@@ -137,7 +155,7 @@ impl ExecutionUnit {
                 }
 
                 // Create the resulting module
-                ExecutionUnitVariant::Module { symbols: all_local_symbols(node, ctx)?, elements }
+                ExecutionUnitVariant::Module { elements }
             }
             LkqlNode::FunDecl(_) | LkqlNode::AnonymousFunction(_) => {
                 // Get the function name, parameters and body nodes
@@ -157,16 +175,14 @@ impl ExecutionUnit {
                 // Then lower the function parameters
                 let mut params = Vec::new();
                 for maybe_param_decl in &lkql_params {
-                    match maybe_param_decl? {
-                        Some(LkqlNode::ParameterDecl(lkql_param_decl)) => {
-                            let name = id(ctx, &lkql_param_decl.f_param_identifier()?);
-                            let default_expr = lkql_param_decl
-                                .f_default_expr()?
-                                .map(|n| Node::lower_lkql_node(ctx, &n))
-                                .transpose()?;
-                            params.push((name, default_expr))
-                        }
-                        _ => unreachable!(),
+                    if let Some(LkqlNode::ParameterDecl(lkql_param_decl)) = maybe_param_decl? {
+                        let param_id =
+                            ctx.get_binding_id(&lkql_param_decl.f_param_identifier()?.text()?);
+                        let default_expr = lkql_param_decl
+                            .f_default_expr()?
+                            .map(|n| Node::lower_lkql_node(ctx, &n))
+                            .transpose()?;
+                        params.push((param_id, default_expr))
                     }
                 }
 
@@ -177,67 +193,65 @@ impl ExecutionUnit {
                 }
             }
             LkqlNode::SelectorDecl(selector_decl) => {
-                /// Create a symbol reading node wrapped in a type checking one.
-                fn read_int(ctx: &mut LoweringContext<LkqlNode>, id: Identifier) -> Box<Node> {
-                    let id_text = id.text.clone();
+                /// Create a local reading node wrapped in a int-type checking one.
+                fn read_int(
+                    ctx: &mut LoweringContext<LkqlNode>,
+                    param_name: &str,
+                    param_binding: &BindingData<LkqlNode>,
+                ) -> Box<Node> {
                     Box::new(
-                        n(id.origin_location, NodeVariant::ReadSymbol(id))
-                            .with_param_type_requirement(ctx, &types::int::TYPE, id_text),
+                        n(loc(ctx, &param_binding.value), NodeVariant::ReadLocal(param_binding.id))
+                            .with_param_type_requirement(ctx, &types::int::TYPE, param_name),
                     )
                 }
 
+                // Get all bindings related to selector implicit parameters
+                let root_binding = ctx.get_binding(ROOT_NAME).unwrap();
+                let depth_binding = ctx.get_binding(DEPTH_NAME).unwrap();
+                let min_depth_binding = ctx.get_binding(MIN_DEPTH_NAME).unwrap();
+                let max_depth_binding = ctx.get_binding(MAX_DEPTH_NAME).unwrap();
+
+                // Create a default value for implicit parameters
                 let name_location = loc(ctx, &selector_decl.f_name()?);
-                let root_id = id_str(name_location, "root");
-                let depth_id = id_str(name_location, "depth");
-                let min_depth_id = id_str(name_location, "min_depth");
-                let max_depth_id = id_str(name_location, "max_depth");
                 let default_val =
                     Some(n(name_location, NodeVariant::IntLiteral(String::from("-1"))));
+
+                // Finally, create the associated execution unit variant
                 ExecutionUnitVariant::Function {
                     params: vec![
-                        (root_id.clone(), None),
-                        (depth_id.clone(), default_val.clone()),
-                        (min_depth_id.clone(), default_val.clone()),
-                        (max_depth_id.clone(), default_val),
+                        (root_binding.id, None),
+                        (depth_binding.id, default_val.clone()),
+                        (min_depth_binding.id, default_val.clone()),
+                        (max_depth_binding.id, default_val),
                     ],
                     body: n(
                         l,
                         NodeVariant::SelectorInstantiation {
-                            root: bn(name_location, NodeVariant::ReadSymbol(root_id)),
-                            depth: read_int(ctx, depth_id),
-                            min_depth: read_int(ctx, min_depth_id),
-                            max_depth: read_int(ctx, max_depth_id),
+                            root: bn(name_location, NodeVariant::ReadLocal(root_binding.id)),
+                            depth: read_int(ctx, DEPTH_NAME, &depth_binding),
+                            min_depth: read_int(ctx, MIN_DEPTH_NAME, &min_depth_binding),
+                            max_depth: read_int(ctx, MAX_DEPTH_NAME, &max_depth_binding),
                             body_index: *ctx.child_index_map.get(&selector_decl.f_arms()?).unwrap(),
                         },
                     ),
                 }
             }
             LkqlNode::SelectorArmList(_) => {
-                let this_identifier = id_str(l, "this");
+                let this_id = ctx.get_binding_id(THIS_NAME);
                 ExecutionUnitVariant::RawCallable {
-                    params: vec![this_identifier.clone()],
-                    body: lower_matching_arms(
-                        ctx,
-                        n(l, NodeVariant::ReadSymbol(this_identifier)),
-                        node,
-                    )?,
+                    params: vec![this_id],
+                    body: lower_matching_arms(ctx, n(l, NodeVariant::ReadLocal(this_id)), node)?,
                 }
             }
             LkqlNode::ListComprehension(list_comp) => {
                 // Get the collection bindings in the list comprehension, those are going to be the
                 // parameters of the created function.
-                let params = list_comp
-                    .f_generators()?
-                    .into_iter()
-                    .map(|n| -> Result<Identifier, Box<Diagnostic>> {
-                        match n? {
-                            Some(LkqlNode::ListCompAssoc(assoc)) => {
-                                Ok(id(ctx, &assoc.f_binding_name()?))
-                            }
-                            _ => unreachable!(),
-                        }
-                    })
-                    .collect::<Result<_, _>>()?;
+                let mut params = Vec::new();
+                for generator in &list_comp.f_generators()? {
+                    if let Some(LkqlNode::ListCompAssoc(assoc)) = generator? {
+                        params.push(ctx.get_binding_id(&assoc.f_binding_name()?.text()?));
+                    }
+                }
 
                 // Lower the list comprehension mapping logic
                 let mapping = Node::lower_lkql_node(ctx, &list_comp.f_expr()?)?;
@@ -259,11 +273,11 @@ impl ExecutionUnit {
                 ExecutionUnitVariant::RawCallable { params, body }
             }
             LkqlNode::Query(_) | LkqlNode::NodePatternSelector(_) => {
-                // Create a name for the "elem" parameter, value input to the pattern
-                let elem_param_name = id_str(l, "elem");
-                let elem_param_id = ctx.new_tmp_id();
+                // Create a name for the element parameter, value input to the pattern
+                let elem_param_id = ctx.get_binding_id(ELEM_NAME);
+                let tmp_id = ctx.new_tmp_id();
 
-                // Get the pattern source from the lowered node
+                // Get the pattern node to lower
                 let pattern_source = match node {
                     LkqlNode::Query(query) => query.f_pattern()?,
                     LkqlNode::NodePatternSelector(selector_pattern) => {
@@ -274,27 +288,16 @@ impl ExecutionUnit {
 
                 // Then, lower node as a function
                 ExecutionUnitVariant::Function {
-                    params: vec![(elem_param_name.clone(), None)],
-                    body: n(
-                        loc(ctx, &pattern_source),
-                        NodeVariant::InLexicalScope {
-                            local_symbols: all_local_symbols(&pattern_source, ctx)?,
-                            expr: Box::new(
-                                Node::lower_lkql_pattern(ctx, &pattern_source, elem_param_id)?
-                                    .with_let(
-                                        elem_param_id,
-                                        n(l, NodeVariant::ReadSymbol(elem_param_name)),
-                                    ),
-                            ),
-                        },
-                    ),
+                    params: vec![(elem_param_id, None)],
+                    body: Node::lower_lkql_pattern(ctx, &pattern_source, tmp_id)?
+                        .with_let(tmp_id, n(l, NodeVariant::ReadLocal(elem_param_id))),
                 }
             }
             _ => unreachable!(),
         };
 
         // Finally return the new execution unit
-        Ok(ExecutionUnit::new(l, name, children_units, variant))
+        Ok(ExecutionUnit::new(l, name, locals, children_units, variant))
     }
 }
 
@@ -304,7 +307,7 @@ impl Node {
     fn lower_lkql_node(
         ctx: &mut LoweringContext<LkqlNode>,
         node: &LkqlNode,
-    ) -> Result<Self, Box<Diagnostic>> {
+    ) -> Result<Self, Diagnostic> {
         // Get the location of the node
         let l = loc(ctx, node);
 
@@ -312,7 +315,7 @@ impl Node {
         let variant = match node {
             // --- Declarations
             LkqlNode::ValDecl(val_decl) => NodeVariant::InitLocal {
-                symbol: id(ctx, &val_decl.f_identifier()?),
+                id: ctx.get_binding_id(&val_decl.f_identifier()?.text()?),
                 val: Box::new(Self::lower_lkql_node(ctx, &val_decl.f_value()?)?),
             },
             LkqlNode::FunDecl(_) | LkqlNode::SelectorDecl(_) => {
@@ -354,7 +357,7 @@ impl Node {
                 // name.
                 let module_value = if module_files.len() == 1 {
                     NodeVariant::CallExpr {
-                        callee: bn(l, NodeVariant::ReadSymbol(id_str(l, G_LKQL_IMPORT))),
+                        callee: bn(l, NodeVariant::ReadGlobal(String::from(G_LKQL_IMPORT))),
                         positional_args: vec![n(
                             module_name.origin_location,
                             NodeVariant::StringLiteral(String::from(
@@ -385,7 +388,10 @@ impl Node {
 
                 // Check that there is exactly one matching file, and create the importation
                 // function call.
-                NodeVariant::InitLocal { symbol: module_name, val: bn(l, module_value) }
+                NodeVariant::InitLocal {
+                    id: ctx.get_binding_id(&module_name.text),
+                    val: bn(l, module_value),
+                }
             }
 
             // --- Function call
@@ -419,7 +425,8 @@ impl Node {
                         // Create a new named temporary value to compute the prefix part of the dot
                         // access only once.
                         let prefix_id = ctx.new_tmp_id();
-                        let prefix_ref = bn(loc(ctx, &prefix), NodeVariant::Read(prefix_id));
+                        let prefix_ref =
+                            bn(loc(ctx, &prefix), NodeVariant::ReadLetBinding(prefix_id));
 
                         // Create a callee access node that use the prefix temporary value created
                         // before.
@@ -495,7 +502,7 @@ impl Node {
 
                 // Create the identifier and access node for the prefix value
                 let prefix_id = ctx.new_tmp_id();
-                let prefix_ref = bn(loc(ctx, &lkql_prefix), NodeVariant::Read(prefix_id));
+                let prefix_ref = bn(loc(ctx, &lkql_prefix), NodeVariant::ReadLetBinding(prefix_id));
 
                 // Then, return the new node
                 n(
@@ -526,7 +533,7 @@ impl Node {
 
                 // Prepare the index reference and lower the index node
                 let index_id = ctx.new_tmp_id();
-                let index_ref = n(loc(ctx, &lkql_index), NodeVariant::Read(index_id));
+                let index_ref = n(loc(ctx, &lkql_index), NodeVariant::ReadLetBinding(index_id));
                 let index = Self::lower_lkql_node(ctx, &lkql_index)?
                     .with_type_requirement(ctx, &types::int::TYPE);
 
@@ -557,7 +564,7 @@ impl Node {
 
                 // Create an identifier for the result
                 let result_id = ctx.new_tmp_id();
-                let result_ref = n(l, NodeVariant::Read(result_id));
+                let result_ref = n(l, NodeVariant::ReadLetBinding(result_id));
 
                 // Then, return the indexing node
                 result_ref
@@ -583,10 +590,17 @@ impl Node {
 
             // --- Is clause
             LkqlNode::IsClause(is_clause) => {
+                // Enter the "is" clause scope
+                ctx.enter_scope(node);
+
+                // Lower the "is" clause
                 let value_id = ctx.new_tmp_id();
-                Self::lower_lkql_pattern(ctx, &is_clause.f_pattern()?, value_id)?
-                    .with_let(value_id, Self::lower_lkql_node(ctx, &is_clause.f_node_expr()?)?)
-                    .variant
+                let res = Self::lower_lkql_pattern(ctx, &is_clause.f_pattern()?, value_id)?
+                    .with_let(value_id, Self::lower_lkql_node(ctx, &is_clause.f_node_expr()?)?);
+
+                // Exit the scope and return the lowered node variant
+                ctx.exit_scope();
+                res.variant
             }
 
             // --- If expression
@@ -611,17 +625,24 @@ impl Node {
 
             // --- Block expression
             LkqlNode::BlockExpr(block_expr) => {
-                let lkql_body = block_expr.f_body()?;
-                let mut body = Vec::with_capacity(lkql_body.children_count()?);
-                for maybe_body_part in &lkql_body {
+                // Enter the block expression scope
+                ctx.enter_scope(node);
+
+                // Explore the block expression and lower all its parts
+                let mut body = Vec::new();
+                for maybe_body_part in &block_expr.f_body()? {
                     if let Some(ref lkql_body_part) = maybe_body_part? {
                         body.push(Self::lower_lkql_node(ctx, lkql_body_part)?);
                     }
                 }
-                NodeVariant::BlockExpr {
+                let res = NodeVariant::BlockExpr {
                     body,
                     val: Box::new(Self::lower_lkql_node(ctx, &block_expr.f_expr()?)?),
-                }
+                };
+
+                // Exit the scope and return the result
+                ctx.exit_scope();
+                res
             }
             LkqlNode::BlockBodyDecl(body_decl) => {
                 return Self::lower_lkql_node(ctx, &body_decl.f_decl()?);
@@ -686,7 +707,7 @@ impl Node {
                 source_iterables: list_comp
                     .f_generators()?
                     .into_iter()
-                    .map(|n| -> Result<Node, Box<Diagnostic>> {
+                    .map(|n| -> Result<Node, Diagnostic> {
                         Ok(match n?.unwrap() {
                             LkqlNode::ListCompAssoc(assoc) => {
                                 Self::lower_lkql_node(ctx, &assoc.f_coll_expr()?)?
@@ -695,7 +716,7 @@ impl Node {
                             _ => unreachable!(),
                         })
                     })
-                    .collect::<Result<_, Box<Diagnostic>>>()?,
+                    .collect::<Result<_, Diagnostic>>()?,
                 body_index: *ctx.child_index_map.get(node).unwrap(),
             },
 
@@ -709,7 +730,7 @@ impl Node {
                     n(
                         l,
                         NodeVariant::CallExpr {
-                            callee: bn(l, NodeVariant::ReadSymbol(id_str(l, ROOTS))),
+                            callee: bn(l, NodeVariant::ReadGlobal(String::from(ROOTS))),
                             positional_args: vec![],
                             named_args: vec![],
                         },
@@ -731,7 +752,7 @@ impl Node {
                 let through_expr = if let Some(through_expr_source) = query.f_through_expr()? {
                     Self::lower_lkql_node(ctx, &through_expr_source)?
                 } else {
-                    n(l, NodeVariant::ReadSymbol(id_str(l, "sub_tree")))
+                    n(l, NodeVariant::ReadGlobal(String::from("sub_tree")))
                 };
 
                 // Create the node to access the pattern execution unit
@@ -761,12 +782,12 @@ impl Node {
             // --- Binary operation
             LkqlNode::ArithBinOp(arith_bin_op) => NodeVariant::ArithBinOp {
                 left: Box::new(Self::lower_lkql_node(ctx, &arith_bin_op.f_left()?)?),
-                operator: ArithOperator::lower_lkql_node(&arith_bin_op.f_op()?, ctx)?,
+                operator: ArithOperator::lower_lkql_node(ctx, &arith_bin_op.f_op()?)?,
                 right: Box::new(Self::lower_lkql_node(ctx, &arith_bin_op.f_right()?)?),
             },
             LkqlNode::RelBinOp(rel_bin_op) => NodeVariant::CompBinOp {
                 left: Box::new(Self::lower_lkql_node(ctx, &rel_bin_op.f_left()?)?),
-                operator: CompOperator::lower_lkql_node(&rel_bin_op.f_op()?, ctx),
+                operator: CompOperator::lower_lkql_node(ctx, &rel_bin_op.f_op()?),
                 right: Box::new(Self::lower_lkql_node(ctx, &rel_bin_op.f_right()?)?),
             },
             LkqlNode::BinOp(bin_op) => {
@@ -776,12 +797,12 @@ impl Node {
                 match &lkql_operator {
                     LkqlNode::OpAnd(_) | LkqlNode::OpOr(_) => NodeVariant::LogicBinOp {
                         left: Box::new(left.with_type_requirement(ctx, &types::bool::TYPE)),
-                        operator: LogicOperator::lower_lkql_node(&lkql_operator, ctx)?,
+                        operator: LogicOperator::lower_lkql_node(ctx, &lkql_operator)?,
                         right: Box::new(right.with_type_requirement(ctx, &types::bool::TYPE)),
                     },
                     LkqlNode::OpConcat(_) => NodeVariant::MiscBinOp {
                         left: Box::new(left),
-                        operator: MiscOperator::lower_lkql_node(&lkql_operator, ctx),
+                        operator: MiscOperator::lower_lkql_node(ctx, &lkql_operator),
                         right: Box::new(right),
                     },
                     _ => unreachable!(),
@@ -794,11 +815,11 @@ impl Node {
                 let operand = Self::lower_lkql_node(ctx, &un_op.f_operand()?)?;
                 match &lkql_operator {
                     LkqlNode::OpPlus(_) | LkqlNode::OpMinus(_) => NodeVariant::ArithUnOp {
-                        operator: ArithOperator::lower_lkql_node(&lkql_operator, ctx)?,
+                        operator: ArithOperator::lower_lkql_node(ctx, &lkql_operator)?,
                         operand: Box::new(operand.with_type_requirement(ctx, &types::int::TYPE)),
                     },
                     LkqlNode::OpNot(_) => NodeVariant::LogicUnOp {
-                        operator: LogicOperator::lower_lkql_node(&lkql_operator, ctx)?,
+                        operator: LogicOperator::lower_lkql_node(ctx, &lkql_operator)?,
                         operand: Box::new(operand.with_type_requirement(ctx, &types::bool::TYPE)),
                     },
                     _ => unreachable!(),
@@ -860,7 +881,21 @@ impl Node {
                 }
                 NodeVariant::ObjectLiteral(assocs)
             }
-            LkqlNode::Identifier(_) => NodeVariant::ReadSymbol(id(ctx, node)),
+            LkqlNode::Identifier(_) => {
+                let id_name = node.text()?;
+                if let Some(binding_data) = ctx.get_binding(&id_name) {
+                    NodeVariant::ReadLocal(binding_data.id)
+                } else if ctx.globals.contains(&id_name) {
+                    NodeVariant::ReadGlobal(id_name)
+                } else {
+                    ctx.diagnostics.add(Diagnostic::error_from_template(
+                        &l,
+                        &UNKNOWN_SYMBOL,
+                        &[id_name],
+                    ));
+                    NodeVariant::NilLiteral
+                }
+            }
             LkqlNode::AnonymousFunction(_) => {
                 NodeVariant::ReadChildUnit(*ctx.child_index_map.get(node).unwrap())
             }
@@ -875,20 +910,8 @@ impl Node {
             _ => panic!("{} is not handled by the lowering phase", node.image()?),
         };
 
-        // Create the result node
-        let lowered_node = n(l, variant);
-
-        // Return the result node, potentially wrapped in a lexical scope
-        Ok(if has_lexical_scope(node) {
-            lowered_node.with_wrapper(|n| {
-                Ok(NodeVariant::InLexicalScope {
-                    local_symbols: all_local_symbols(node, ctx)?,
-                    expr: Box::new(n),
-                })
-            })?
-        } else {
-            lowered_node
-        })
+        // Then return the lowered node
+        Ok(n(l, variant))
     }
 
     /// Lower all children of the provided `args_node` as arguments and place them in provided
@@ -898,7 +921,7 @@ impl Node {
         args_node: &LkqlNode,
         positional_args: &mut Vec<Node>,
         named_args: &mut Vec<(Identifier, Node)>,
-    ) -> Result<(), Box<Diagnostic>> {
+    ) -> Result<(), Diagnostic> {
         // Lower each argument in the node containing them
         for maybe_arg in args_node.children_iter()? {
             if let Some(ref arg) = maybe_arg? {
@@ -946,7 +969,7 @@ impl Node {
         ctx: &mut LoweringContext<LkqlNode>,
         node: &LkqlNode,
         matched_value_id: usize,
-    ) -> Result<Self, Box<Diagnostic>> {
+    ) -> Result<Self, Diagnostic> {
         // Special handling of the parenthesized pattern
         if let LkqlNode::ParenPattern(parent_pattern) = node {
             return Self::lower_lkql_pattern(ctx, &parent_pattern.f_pattern()?, matched_value_id);
@@ -976,7 +999,7 @@ impl Node {
         };
 
         // Create a node to read the matched value
-        let matched_value_ref = bn(l, NodeVariant::Read(matched_value_id));
+        let matched_value_ref = bn(l, NodeVariant::ReadLetBinding(matched_value_id));
 
         // Lower the pattern not to an intermediate tree node variant
         let variant = match node {
@@ -1238,7 +1261,7 @@ impl Node {
                             body: vec![n(
                                 l,
                                 NodeVariant::InitLocal {
-                                    symbol: id(ctx, &binding),
+                                    id: ctx.get_binding_id(&binding.text()?),
                                     val: Box::new(sublist_call),
                                 },
                             )],
@@ -1350,7 +1373,7 @@ impl Node {
                             body: vec![n(
                                 l,
                                 NodeVariant::InitLocal {
-                                    symbol: id(ctx, &binding),
+                                    id: ctx.get_binding_id(&binding.text()?),
                                     val: without_keys_call,
                                 },
                             )],
@@ -1405,10 +1428,10 @@ impl Node {
                 let binding_in_vec = complex_pattern
                     .f_binding()?
                     .map(|b| {
-                        Ok::<_, Box<Diagnostic>>(Self::new(
+                        Ok::<_, Diagnostic>(Self::new(
                             loc(ctx, &b),
                             NodeVariant::InitLocal {
-                                symbol: id(ctx, &b),
+                                id: ctx.get_binding_id(&b.text()?),
                                 val: matched_value_ref.clone(),
                             },
                         ))
@@ -1480,12 +1503,12 @@ impl Node {
         ctx: &mut LoweringContext<LkqlNode>,
         node: &LkqlNode,
         matched_value_id: usize,
-    ) -> Result<Self, Box<Diagnostic>> {
+    ) -> Result<Self, Diagnostic> {
         // Get the location of the pattern detail node
         let l = loc(ctx, node);
 
         // Create a node to read the matched value
-        let matched_value_ref = n(l, NodeVariant::Read(matched_value_id));
+        let matched_value_ref = n(l, NodeVariant::ReadLetBinding(matched_value_id));
 
         // Get the intermediate node variant from the LKQL pattern detail
         let variant = match node {
@@ -1609,9 +1632,9 @@ impl Node {
 
 impl ArithOperator {
     fn lower_lkql_node(
-        node: &LkqlNode,
         ctx: &LoweringContext<LkqlNode>,
-    ) -> Result<Self, Box<Diagnostic>> {
+        node: &LkqlNode,
+    ) -> Result<Self, Diagnostic> {
         Ok(ArithOperator::new(
             loc(ctx, node),
             match node {
@@ -1627,9 +1650,9 @@ impl ArithOperator {
 
 impl LogicOperator {
     fn lower_lkql_node(
-        node: &LkqlNode,
         ctx: &LoweringContext<LkqlNode>,
-    ) -> Result<Self, Box<Diagnostic>> {
+        node: &LkqlNode,
+    ) -> Result<Self, Diagnostic> {
         Ok(LogicOperator::new(
             loc(ctx, node),
             match node {
@@ -1643,7 +1666,7 @@ impl LogicOperator {
 }
 
 impl CompOperator {
-    fn lower_lkql_node(node: &LkqlNode, ctx: &LoweringContext<LkqlNode>) -> Self {
+    fn lower_lkql_node(ctx: &LoweringContext<LkqlNode>, node: &LkqlNode) -> Self {
         CompOperator::new(
             loc(ctx, node),
             match node {
@@ -1660,7 +1683,7 @@ impl CompOperator {
 }
 
 impl MiscOperator {
-    fn lower_lkql_node(node: &LkqlNode, ctx: &LoweringContext<LkqlNode>) -> Self {
+    fn lower_lkql_node(ctx: &LoweringContext<LkqlNode>, node: &LkqlNode) -> Self {
         MiscOperator::new(
             loc(ctx, node),
             match node {
@@ -1706,7 +1729,7 @@ fn lower_member_with_access_check(
 
     // Create the member access node with a check to ensure it succeeded
     let result_id = ctx.new_tmp_id();
-    let result_ref = n(l, NodeVariant::Read(result_id));
+    let result_ref = n(l, NodeVariant::ReadLetBinding(result_id));
     NodeVariant::Let {
         id: result_id,
         value: bn(l, NodeVariant::DottedExpr { prefix, suffix }),
@@ -1765,22 +1788,22 @@ fn lower_matching_arms(
     ctx: &mut LoweringContext<LkqlNode>,
     matched_value: Node,
     arm_list: &LkqlNode,
-) -> Result<Node, Box<Diagnostic>> {
+) -> Result<Node, Diagnostic> {
     // Create an identifier for the value to match
     let matched_value_id = ctx.new_tmp_id();
 
     // Create a vector with all arm information structured in tuples:
-    // - The first element is the list of symbols in the arm
+    // - The arm source node
     // - The second element is the pattern to match
     // - The third one is the resulting expression
     let mut arm_sources = Vec::new();
     for arm_source in arm_list {
-        match &arm_source?.unwrap() {
-            a @ LkqlNode::MatchArm(arm) => {
-                arm_sources.push((all_local_symbols(a, ctx)?, arm.f_pattern()?, arm.f_expr()?))
+        match arm_source?.unwrap() {
+            LkqlNode::MatchArm(arm) => {
+                arm_sources.push((arm.as_node(), arm.f_pattern()?, arm.f_expr()?))
             }
-            a @ LkqlNode::SelectorArm(arm) => {
-                arm_sources.push((all_local_symbols(a, ctx)?, arm.f_pattern()?, arm.f_expr()?))
+            LkqlNode::SelectorArm(arm) => {
+                arm_sources.push((arm.as_node(), arm.f_pattern()?, arm.f_expr()?))
             }
             _ => unreachable!(),
         }
@@ -1788,197 +1811,98 @@ fn lower_matching_arms(
 
     // Now lower arm sources and collect the result in a vector
     let mut arms = Vec::new();
-    for (locals, pattern, expr) in arm_sources {
+    for (arm, pattern, expr) in arm_sources {
+        ctx.enter_scope(&arm);
         arms.push((
-            locals,
             Node::lower_lkql_pattern(ctx, &pattern, matched_value_id)?,
             Node::lower_lkql_node(ctx, &expr)?,
         ));
+        ctx.exit_scope();
     }
 
     // Combine all match arms in a conditional expression
     Ok(arms
         .into_iter()
         .rev()
-        .fold(
-            n(loc(ctx, arm_list), NodeVariant::UnitLiteral),
-            |alt, (local_symbols, pattern, expr)| {
-                let l = SourceSection::range(&pattern.origin_location, &expr.origin_location);
-                n(
-                    l,
-                    NodeVariant::InLexicalScope {
-                        local_symbols,
-                        expr: bn(
-                            l,
-                            NodeVariant::IfExpr {
-                                condition: Box::new(pattern),
-                                consequence: Box::new(expr),
-                                alternative: bn(
-                                    alt.origin_location,
-                                    NodeVariant::OutsideLexicalScope(Box::new(alt)),
-                                ),
-                            },
-                        ),
-                    },
-                )
-            },
-        )
+        .fold(n(loc(ctx, arm_list), NodeVariant::UnitLiteral), |alt, (pattern, expr)| {
+            let l = SourceSection::range(&pattern.origin_location, &expr.origin_location);
+            n(
+                l,
+                NodeVariant::IfExpr {
+                    condition: Box::new(pattern),
+                    consequence: Box::new(expr),
+                    alternative: Box::new(alt),
+                },
+            )
+        })
         .with_let(matched_value_id, matched_value))
 }
 
-/// Util function to get whether the provided LKQL parsing node introduce a new lexical scope.
-fn has_lexical_scope(node: &LkqlNode) -> bool {
-    matches!(node, LkqlNode::BlockExpr(_) | LkqlNode::IsClause(_))
-}
+// ----- Scoping handling -----
 
-/// Util function to find all local declarations from the provided node. Is defined as "declaration"
-/// all nodes that introduce a new symbol in the lexical environment. A declaration is defined as
-/// "local" if it isn't contained in the same scope as the current node. Are defined as "scope
-/// introducing" the following LKQL nodes:
-///   * [`LkqlNode::TopLevelList`]
-///   * [`LkqlNode::FunDecl`]
-///   * [`LkqlNode::SelectorDecl`]
-///   * [`LkqlNode::SelectorArmList`]
-///   * [`LkqlNode::AnonymousFunction`]
-///   * [`LkqlNode::ListComprehension`]
-///   * [`LkqlNode::BlockExpr`]
-///   * [`LkqlNode::Query`]
-///   * [`LkqlNode::IsClause`]
-///   * [`LkqlNode::MatchArm`]
-///   * [`LkqlNode::NodePatternSelector`]
-fn all_local_decls(node: &LkqlNode, output: &mut Vec<LkqlNode>) -> Result<(), Box<Diagnostic>> {
-    for maybe_child in node {
-        if let Some(child) = maybe_child? {
-            match &child {
-                // Symbol introducing nodes
-                LkqlNode::ValDecl(_) => {
-                    all_local_decls(&child, output)?;
-                    output.push(child);
-                }
-                LkqlNode::FunDecl(_) => output.push(child),
-                LkqlNode::SelectorDecl(_) => output.push(child),
-                LkqlNode::Import(_) => output.push(child),
-                LkqlNode::Identifier(_) => {
-                    match child.parent()? {
-                        Some(LkqlNode::ComplexPattern(complex_pattern)) => {
-                            if complex_pattern.f_binding()?.as_ref() == Some(&child) {
-                                output.push(child);
-                            }
-                        }
-                        Some(LkqlNode::SplatPattern(_)) => output.push(child),
-                        _ => (),
-                    };
-                }
-
-                // Recursion bounds
-                LkqlNode::TopLevelList(_)
-                | LkqlNode::SelectorArmList(_)
-                | LkqlNode::AnonymousFunction(_)
-                | LkqlNode::ListComprehension(_)
-                | LkqlNode::BlockExpr(_)
-                | LkqlNode::Query(_)
-                | LkqlNode::IsClause(_)
-                | LkqlNode::MatchArm(_)
-                | LkqlNode::NodePatternSelector(_) => (),
-
-                // Default case, explore all children
-                _ => all_local_decls(&child, output)?,
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Util function to get all lexical symbols that are local to the given node. Local symbols are
-/// represented by identifiers with their locations being the declaration location. This function
-/// relies on [`all_local_decls`] to compute its result, meaning that all concepts described in the
-/// latter's doc are true for this function.
-fn all_local_symbols(
-    node: &LkqlNode,
-    ctx: &LoweringContext<LkqlNode>,
-) -> Result<Vec<Identifier>, Box<Diagnostic>> {
-    // Declare working vectors and get all local declarations
-    let mut local_decls = Vec::new();
-    let mut local_symbols = Vec::new();
-    all_local_decls(node, &mut local_decls)?;
-
-    // For each declaration, create an identifier
-    for decl in &local_decls {
-        local_symbols.push(id(
-            ctx,
-            &match decl {
-                LkqlNode::ValDecl(vd) => vd.f_identifier()?,
-                LkqlNode::FunDecl(fd) => fd.f_name()?,
-                LkqlNode::SelectorDecl(sd) => sd.f_name()?,
-                LkqlNode::Import(i) => i.f_name()?,
-                LkqlNode::Identifier(id) => id.as_node(),
-                _ => unreachable!(),
-            },
-        ));
-    }
-
-    // Finally, return all symbols in the node
-    Ok(local_symbols)
-}
-
-/// Util function to find all execution units in the local environment of the provided node. A node
-/// is considered as a "execution units" if it can be lowered by the
-/// [`ExecutionUnit::lower_lkql_node`] method. The locality is different from the one defined in the
-/// [`all_local_decls`] function. We explore the whole tree to found all units, stopping the
-/// recursion on execution units bodies. IOW, we return all direct children units.
-fn all_local_execution_units(
-    node: &LkqlNode,
-    output: &mut Vec<LkqlNode>,
-) -> Result<(), Box<Diagnostic>> {
+/// Return all nodes that start an execution unit by exploring the tree from the provided `node`.
+/// Stop the recursion when encountering a node that defines an execution unit, returning only
+/// "direct" execution unit starts.
+fn local_execution_unit_starts(node: &LkqlNode) -> Result<Vec<LkqlNode>, Diagnostic> {
     /// Internal recursing function to explore recursively the parsing tree from the provided node.
-    fn internal_recurse(node: LkqlNode, output: &mut Vec<LkqlNode>) -> Result<(), Box<Diagnostic>> {
-        match &node {
-            LkqlNode::TopLevelList(_)
-            | LkqlNode::FunDecl(_)
-            | LkqlNode::SelectorDecl(_)
-            | LkqlNode::SelectorArmList(_)
-            | LkqlNode::AnonymousFunction(_) => output.push(node),
-            LkqlNode::ListComprehension(list_comp) => {
-                internal_recurse(list_comp.f_generators()?, output)?;
-                output.push(node);
-            }
-            LkqlNode::Query(query) => {
-                if let Some(from_expr) = query.f_from_expr()? {
-                    internal_recurse(from_expr, output)?;
-                }
-                if let Some(through_expr) = query.f_through_expr()? {
-                    internal_recurse(through_expr, output)?;
-                }
-                output.push(node);
-            }
-            LkqlNode::NodePatternSelector(pattern_selector) => {
-                internal_recurse(pattern_selector.f_call()?, output)?;
-                output.push(node);
-            }
-            _ => {
-                for child in node.children()?.into_iter().flatten() {
-                    internal_recurse(child, output)?
-                }
-            }
+    fn internal_recurse(node: LkqlNode, output: &mut Vec<LkqlNode>) -> Result<(), Diagnostic> {
+        let recurse_list = children_in_parent_scope(&node, false)?;
+
+        // Add the current node in the result if required and recurse on its children
+        if starts_execution_unit(&node) {
+            output.push(node);
         }
+        for child in recurse_list {
+            internal_recurse(child, output)?;
+        }
+
+        // Return the success
         Ok(())
     }
 
-    // Get children to explore from the origin node
-    let children_to_explore = match node {
-        LkqlNode::ListComprehension(list_comp) => {
-            vec![Some(list_comp.f_expr()?), list_comp.f_guard()?]
-        }
-        LkqlNode::Query(query) => vec![Some(query.f_pattern()?)],
-        LkqlNode::NodePatternSelector(pattern_selector) => {
-            vec![Some(pattern_selector.f_pattern()?)]
-        }
-        _ => node.children()?,
-    };
+    // Create the result vector
+    let mut res = Vec::new();
 
     // Then explore children with the internal recursing function
-    for n in children_to_explore.into_iter().flatten() {
-        internal_recurse(n, output)?
+    for child in children_in_node_scope(node)? {
+        internal_recurse(child, &mut res)?
     }
-    Ok(())
+    Ok(res)
+}
+
+/// Get all bindings considered as semantically local.
+fn local_bindings(
+    ctx: &LoweringContext<LkqlNode>,
+    scope: &ScopeRc<LkqlNode>,
+) -> HashMap<usize, Identifier> {
+    // Create the result value
+    let mut res = HashMap::new();
+
+    /// Recursively explore scopes of the same semantic group and collect all bindings of them.
+    fn explore_scopes(
+        ctx: &LoweringContext<LkqlNode>,
+        scope: &ScopeRc<LkqlNode>,
+        res: &mut HashMap<usize, Identifier>,
+    ) {
+        // Add all bindings in the explored scope
+        for (name, data) in &scope.borrow().bindings {
+            res.insert(data.id, id_str(loc(ctx, &data.value), name));
+        }
+
+        // Now recurse on scope's children
+        for (_, child_scope) in scope
+            .borrow()
+            .children
+            .iter()
+            .filter(|(n, _)| !starts_execution_unit(n))
+        {
+            explore_scopes(ctx, child_scope, res);
+        }
+    }
+
+    // Start the recursion here
+    explore_scopes(ctx, scope, &mut res);
+
+    // Return all semantically local bindings
+    res
 }

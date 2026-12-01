@@ -50,12 +50,12 @@ fn _pattern_node(regex: &str) -> Box<Node> {
     _node(NodeVariant::PatternLiteral(Regex::new(regex).unwrap()))
 }
 
-fn _read_symbol_node() -> Box<Node> {
-    _node(NodeVariant::ReadSymbol(_id("whatever")))
+fn _read_local_node() -> Box<Node> {
+    _node(NodeVariant::ReadLocal(0))
 }
 
 fn _read_node(id: usize) -> Box<Node> {
-    _node(NodeVariant::Read(id))
+    _node(NodeVariant::ReadLetBinding(id))
 }
 
 fn _if_node(condition: Box<Node>, consequence: Box<Node>, alternative: Box<Node>) -> Box<Node> {
@@ -148,8 +148,7 @@ mod typing_tests {
         assert_eq!(intermediate_tree.expr_type(), Some(&bool::TYPE));
         intermediate_tree = _node(NodeVariant::BlockExpr { body: vec![], val: _int_node(2) });
         assert_eq!(intermediate_tree.expr_type(), Some(&int::TYPE));
-        intermediate_tree =
-            _node(NodeVariant::BlockExpr { body: vec![], val: _read_symbol_node() });
+        intermediate_tree = _node(NodeVariant::BlockExpr { body: vec![], val: _read_local_node() });
         assert_eq!(intermediate_tree.expr_type(), None);
     }
 
@@ -198,30 +197,10 @@ mod typing_tests {
 
     #[test]
     fn test_symbol_introductions() {
-        let mut intermediate_tree =
-            _node(NodeVariant::InitLocal { symbol: _id("x"), val: _nil_node() });
+        let mut intermediate_tree = _node(NodeVariant::InitLocal { id: 0, val: _nil_node() });
         assert_eq!(intermediate_tree.expr_type(), Some(&unit::TYPE));
         intermediate_tree = _node(NodeVariant::InitLocalFun(0));
         assert_eq!(intermediate_tree.expr_type(), Some(&unit::TYPE));
-    }
-
-    #[test]
-    fn test_lexical_scope() {
-        let mut intermediate_tree =
-            _node(NodeVariant::InLexicalScope { local_symbols: vec![], expr: _bool_node(true) });
-        assert_eq!(intermediate_tree.expr_type(), Some(&bool::TYPE));
-        intermediate_tree =
-            _node(NodeVariant::InLexicalScope { local_symbols: vec![], expr: _int_node(1) });
-        assert_eq!(intermediate_tree.expr_type(), Some(&int::TYPE));
-        intermediate_tree =
-            _node(NodeVariant::InLexicalScope { local_symbols: vec![], expr: _read_symbol_node() });
-        assert_eq!(intermediate_tree.expr_type(), None);
-        intermediate_tree = _node(NodeVariant::OutsideLexicalScope(_bool_node(true)));
-        assert_eq!(intermediate_tree.expr_type(), Some(&bool::TYPE));
-        intermediate_tree = _node(NodeVariant::OutsideLexicalScope(_int_node(1)));
-        assert_eq!(intermediate_tree.expr_type(), Some(&int::TYPE));
-        intermediate_tree = _node(NodeVariant::OutsideLexicalScope(_read_symbol_node()));
-        assert_eq!(intermediate_tree.expr_type(), None);
     }
 
     #[test]
@@ -233,7 +212,7 @@ mod typing_tests {
             _node(NodeVariant::Let { id: 0, value: _nil_node(), r#in: _int_node(1) });
         assert_eq!(intermediate_tree.expr_type(), Some(&int::TYPE));
         intermediate_tree =
-            _node(NodeVariant::Let { id: 0, value: _nil_node(), r#in: _read_symbol_node() });
+            _node(NodeVariant::Let { id: 0, value: _nil_node(), r#in: _read_local_node() });
         assert_eq!(intermediate_tree.expr_type(), None);
         intermediate_tree =
             _node(NodeVariant::Let { id: 0, value: _bool_node(true), r#in: _read_node(0) });
@@ -251,7 +230,7 @@ mod typing_tests {
             _node(NodeVariant::Let { id: 0, value: _int_node(1), r#in: _read_node(1) });
         assert_eq!(intermediate_tree.expr_type(), None);
         intermediate_tree =
-            _node(NodeVariant::Let { id: 0, value: _read_symbol_node(), r#in: _read_node(0) });
+            _node(NodeVariant::Let { id: 0, value: _read_local_node(), r#in: _read_node(0) });
         assert_eq!(intermediate_tree.expr_type(), None);
     }
 
@@ -357,7 +336,7 @@ mod constant_evaluation_tests {
         );
         intermediate_tree = _node(NodeVariant::TupleLiteral(vec![
             *_node(NodeVariant::UnitLiteral),
-            *_read_symbol_node(),
+            *_read_local_node(),
         ]));
         assert_eq!(intermediate_tree.eval_as_constant(), None);
 
@@ -377,7 +356,7 @@ mod constant_evaluation_tests {
         );
         intermediate_tree = _node(NodeVariant::ListLiteral(vec![
             *_node(NodeVariant::UnitLiteral),
-            *_read_symbol_node(),
+            *_read_local_node(),
         ]));
         assert_eq!(intermediate_tree.eval_as_constant(), None);
 
@@ -400,7 +379,7 @@ mod constant_evaluation_tests {
         );
         intermediate_tree = _node(NodeVariant::ObjectLiteral(vec![
             (_id("a"), *_node(NodeVariant::UnitLiteral)),
-            (_id("a"), *_read_symbol_node()),
+            (_id("a"), *_read_local_node()),
         ]));
         assert_eq!(intermediate_tree.eval_as_constant(), None);
     }
@@ -1035,11 +1014,11 @@ mod constant_evaluation_tests {
         assert_eq!(intermediate_tree.eval_as_constant(), Some(_int_cst("42")));
         intermediate_tree = _if_node(_bool_node(false), _int_node(42), _str_node("hello"));
         assert_eq!(intermediate_tree.eval_as_constant(), Some(_str_cst("hello")));
-        intermediate_tree = _if_node(_read_symbol_node(), _int_node(42), _str_node("hello"));
+        intermediate_tree = _if_node(_read_local_node(), _int_node(42), _str_node("hello"));
         assert_eq!(intermediate_tree.eval_as_constant(), None);
-        intermediate_tree = _if_node(_bool_node(true), _read_symbol_node(), _str_node("hello"));
+        intermediate_tree = _if_node(_bool_node(true), _read_local_node(), _str_node("hello"));
         assert_eq!(intermediate_tree.eval_as_constant(), None);
-        intermediate_tree = _if_node(_bool_node(false), _int_node(42), _read_symbol_node());
+        intermediate_tree = _if_node(_bool_node(false), _int_node(42), _read_local_node());
         assert_eq!(intermediate_tree.eval_as_constant(), None);
     }
 
@@ -1061,7 +1040,7 @@ mod constant_evaluation_tests {
             _node(NodeVariant::Let { id: 0, value: _int_node(42), r#in: _read_node(1) });
         assert_eq!(intermediate_tree.eval_as_constant(), None);
         intermediate_tree =
-            _node(NodeVariant::Let { id: 0, value: _read_symbol_node(), r#in: _read_node(0) });
+            _node(NodeVariant::Let { id: 0, value: _read_local_node(), r#in: _read_node(0) });
         assert_eq!(intermediate_tree.eval_as_constant(), None);
     }
 
@@ -1079,15 +1058,15 @@ mod constant_evaluation_tests {
         assert_eq!(intermediate_tree.eval_as_constant(), Some(_bool_cst(false)));
         intermediate_tree = _node(NodeVariant::InstanceOf {
             expression: _node(NodeVariant::CompBinOp {
-                left: _read_symbol_node(),
+                left: _read_local_node(),
                 operator: _comp_op(CompOperatorVariant::Equals),
-                right: _read_symbol_node(),
+                right: _read_local_node(),
             }),
             expected_type_tag: bool::TYPE.tag,
         });
         assert_eq!(intermediate_tree.eval_as_constant(), Some(_bool_cst(true)));
         intermediate_tree = _node(NodeVariant::InstanceOf {
-            expression: _read_symbol_node(),
+            expression: _read_local_node(),
             expected_type_tag: bool::TYPE.tag,
         });
         assert_eq!(intermediate_tree.eval_as_constant(), None);
@@ -1106,12 +1085,12 @@ mod constant_evaluation_tests {
         });
         assert_eq!(intermediate_tree.eval_as_constant(), Some(_bool_cst(false)));
         let mut intermediate_tree = _node(NodeVariant::HasTrait {
-            expression: _node(NodeVariant::ListLiteral(vec![*_read_symbol_node()])),
+            expression: _node(NodeVariant::ListLiteral(vec![*_read_local_node()])),
             expected_trait: &iterable::TRAIT,
         });
         assert_eq!(intermediate_tree.eval_as_constant(), Some(_bool_cst(true)));
         intermediate_tree = _node(NodeVariant::HasTrait {
-            expression: _read_symbol_node(),
+            expression: _read_local_node(),
             expected_trait: &iterable::TRAIT,
         });
         assert_eq!(intermediate_tree.eval_as_constant(), None);

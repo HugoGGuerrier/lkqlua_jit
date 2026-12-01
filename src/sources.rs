@@ -11,6 +11,7 @@ use std::{
     collections::HashMap,
     fmt::Display,
     fs,
+    hash::Hash,
     ops::Range,
     path::{Path, PathBuf},
     time::SystemTime,
@@ -193,6 +194,14 @@ impl Display for SourceSection {
     }
 }
 
+impl Hash for SourceSection {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.source.hash(state);
+        self.start.hash(state);
+        self.end.hash(state);
+    }
+}
+
 impl SourceSection {
     /// Create a new source section object.
     pub fn new(source: SourceId, start: Location, end: Location) -> Self {
@@ -266,6 +275,13 @@ impl PartialOrd for Location {
 impl Ord for Location {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         self.line.cmp(&other.line).then(self.col.cmp(&other.col))
+    }
+}
+
+impl Hash for Location {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.line.hash(state);
+        self.col.hash(state);
     }
 }
 
