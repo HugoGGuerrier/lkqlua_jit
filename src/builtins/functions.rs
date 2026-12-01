@@ -153,10 +153,8 @@ pub extern "C" fn lkql_import(l: LuaState) -> c_int {
 }
 
 /// The internal error raising function. This function expects 2 arguments:
-///   * The first one is the identifier of the error template to instantiate as
-///     a string.
-///   * The second on is a table containing all arguments for the error
-///     template.
+///   * The first one is the identifier of the error template to instantiate as a string.
+///   * The second on is a table containing all arguments for the error template.
 pub extern "C" fn lkql_error(l: LuaState) -> c_int {
     // Get the template to instantiate
     let template_id = get_string(l, 1).unwrap().parse::<usize>().unwrap();
@@ -172,8 +170,7 @@ pub extern "C" fn lkql_error(l: LuaState) -> c_int {
         }
     }
 
-    // Create the error instance object and push its JSON representation on
-    // the Lua stack.
+    // Create the error instance object and push its JSON representation on the Lua stack
     raise_error(
         l,
         &ErrorInstance::new(template_id as usize, message_args)

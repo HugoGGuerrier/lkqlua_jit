@@ -26,8 +26,7 @@ pub const G_NULL: &str = "value@null";
 /// Name of the global variable where the importation function is stored.
 pub const G_LKQL_IMPORT: &str = "value@lkql_import";
 
-/// Name of the global variable where the LKQL specific error raising function
-/// is stored.
+/// Name of the global variable where the LKQL specific error raising function is stored.
 pub const G_LKQL_ERROR: &str = "value@lkql_error";
 
 /// Name of the global variable where the LKQL execution context is stored.
@@ -45,8 +44,7 @@ pub const G_ANALYSIS_UNITS: &str = "value@analysis_units";
 /// Name of the global variable where all roots of analysis units are stored.
 pub const G_ANALYSIS_ROOTS: &str = "value@analysis_roots";
 
-/// This type represents a runtime value that can be pushed on a Lua state
-/// stack.
+/// This type represents a runtime value that can be pushed on a Lua state stack.
 #[derive(Debug, Clone)]
 pub enum RuntimeValue {
     Boolean(bool),
@@ -54,17 +52,16 @@ pub enum RuntimeValue {
     String(String),
     Callable(Function),
 
-    /// Creates the value by calling the associated function with the Lua state
-    /// it should be placed in.
+    /// Creates the value by calling the associated function with the Lua state it should be placed
+    /// in.
     FromBuilder(fn(LuaState)),
 }
 
 impl RuntimeValue {
-    /// Place the value represented by this object to the top of the provided
-    /// Lua state.
+    /// Place the value represented by this object to the top of the provided Lua state.
     ///
-    /// Name of the value on the stack, if this makes sense. This name is used
-    /// for debugging purposes.
+    /// Name of the value on the stack, if this makes sense. This name is used for debugging
+    /// purposes.
     pub(crate) fn push_on_stack(&self, l: LuaState, name: &str) {
         match self {
             RuntimeValue::Boolean(b) => push_bool(l, *b),
@@ -75,8 +72,8 @@ impl RuntimeValue {
         }
     }
 
-    /// Get the Lua literal representation of this runtime value. This function
-    /// panics if this is not possible.
+    /// Get the Lua literal representation of this runtime value. This function panics if this is
+    /// not possible.
     fn lua_literal(&self) -> String {
         match self {
             RuntimeValue::Boolean(b) => b.to_string(),
@@ -93,13 +90,12 @@ pub enum Function {
     /// A function value that is defined by a native function.
     CFunction(LuaCFunction),
 
-    /// The Lua source that defined this function value. This must be a Lua
-    /// function expression that will access up-values through the `__uv`
-    /// table.
+    /// The Lua source that defined this function value. This must be a Lua function expression that
+    /// will access up-values through the `__uv` table.
     LuaFunction(&'static str),
 
-    // / A function following the LKQL ABI. Its body is provided as a Lua source
-    // / that should return the result of the function.
+    // / A function following the LKQL ABI. Its body is provided as a Lua source that should return
+    // / the result of the function.
     LkqlFunction {
         params: &'static [LkqlParam],
         body: &'static str,
@@ -107,11 +103,10 @@ pub enum Function {
 }
 
 impl Function {
-    /// Place the runtime value representing this function on the top of the
-    /// stack.
+    /// Place the runtime value representing this function on the top of the stack.
     ///
-    /// Pop as many values as `up_value_count` from the stack and provide them
-    /// as up-values for the new function value.
+    /// Pop as many values as `up_value_count` from the stack and provide them as up-values for the
+    /// new function value.
     pub(crate) fn push_on_stack(&self, l: LuaState, name: &str, up_value_count: u8) {
         match self {
             Function::CFunction(function) => push_c_closure(l, *function, up_value_count),
@@ -136,8 +131,7 @@ impl Function {
                     params.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")
                 );
 
-                // Create statements to fetch parameter values in named
-                // parameters if they haven't.
+                // Create statements to fetch parameter values in named parameters if they haven't
                 let named_param_checkers = params
                     .iter()
                     .map(|p| {
@@ -158,8 +152,7 @@ impl Function {
                     .collect::<Vec<_>>()
                     .join("\n");
 
-                // Create statements to ensure all parameters have a value or
-                // set their default.
+                // Create statements to ensure all parameters have a value or set their default
                 let param_value_checkers = params
                     .iter()
                     .map(|p| {
@@ -231,8 +224,7 @@ impl Function {
                     .collect::<Vec<_>>()
                     .join("\n");
 
-                // Finally, assemble all statements and the function body to
-                // create the Lua value.
+                // Finally, assemble all statements and the function body to create the Lua value
                 let uv_table = if up_value_count > 0 { "{...}" } else { "nil" };
                 let final_source = format!(
                     "local __uv = {uv_table}
@@ -309,9 +301,8 @@ pub enum ParamType {
     Trait(&'static BuiltinTrait),
 }
 
-/// Util function to register the table at the provided index for garbage
-/// collection. The meta-method "__gc" of the table is going to be called
-/// when it becomes unreachable.
+/// Util function to register the table at the provided index for garbage collection. The
+/// meta-method "__gc" of the table is going to be called when it becomes unreachable.
 pub(crate) fn register_for_gc(l: LuaState, index: i32) {
     // Create the proxy object
     get_global(l, "newproxy");

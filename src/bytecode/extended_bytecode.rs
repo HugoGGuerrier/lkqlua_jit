@@ -1,11 +1,9 @@
 //! # Extended bytecode module
 //!
-//! This module defines the "extended bytecode". This is an extension of the
-//! LuaJIT bytecode defined in the [`crate::bytecode`] module, with additional
-//! instructions and information that are used by the compiler to ease code and
-//! debug information emission.
-//! This extended bytecode can easily be translated into a LuaJIT compatible
-//! instruction buffer.
+//! This module defines the "extended bytecode". This is an extension of the LuaJIT bytecode defined
+//! in the [`crate::bytecode`] module, with additional instructions and information that are used by
+//! the compiler to ease code and debug information emission. This extended bytecode can easily be
+//! translated into a LuaJIT compatible instruction buffer.
 
 use crate::{
     bytecode::{
@@ -20,8 +18,8 @@ use std::collections::HashMap;
 /// This type represents a label for a bytecode instruction.
 pub type Label = usize;
 
-/// This type represents a unit of extended bytecode. It is composed of several
-/// prototypes and a source identifier.
+/// This type represents a unit of extended bytecode. It is composed of several prototypes and a
+/// source identifier.
 #[derive(Debug)]
 pub struct ExtendedBytecodeUnit {
     /// Identifier of the source this buffer is coming from.
@@ -37,8 +35,8 @@ impl ExtendedBytecodeUnit {
         Self { source, prototypes }
     }
 
-    /// Create a new [`crate::bytecode::BytecodeUnit`] instance with data
-    /// contained in this extended bytecode buffer.
+    /// Create a new [`crate::bytecode::BytecodeUnit`] instance with data contained in this extended
+    /// bytecode buffer.
     pub fn to_bytecode_unit(&self) -> BytecodeUnit {
         BytecodeUnit {
             prototypes: self.prototypes.iter().map(|p| p.to_prototype()).collect(),
@@ -47,10 +45,9 @@ impl ExtendedBytecodeUnit {
     }
 }
 
-/// This type represents a LuaJIT prototype with some additional information
-/// compared to the [`crate::bytecode::Prototype`] type. This is used to
-/// collect and store information required at runtime to execute the code
-/// represented by this prototype.
+/// This type represents a LuaJIT prototype with some additional information compared to the
+/// [`crate::bytecode::Prototype`] type. This is used to collect and store information required at
+/// runtime to execute the code represented by this prototype.
 #[derive(Debug)]
 pub struct ExtendedPrototype {
     // --- Flags
@@ -77,8 +74,8 @@ pub struct ExtendedPrototype {
 }
 
 impl ExtendedPrototype {
-    /// Create a new [`crate::bytecode::Prototype`] value from information
-    /// contained in this extended prototype.
+    /// Create a new [`crate::bytecode::Prototype`] value from information contained in this
+    /// extended prototype.
     pub fn to_prototype(&self) -> Prototype {
         // Perform some assertions to crash if there is too much elements
         assert!(self.arg_count <= u8::MAX as usize, "To much arguments in prototype");
@@ -113,8 +110,8 @@ impl ExtendedPrototype {
     }
 }
 
-/// This type represents a buffer of extended instructions, it owns a
-/// [`Vec<ExtendedInstruction>`] that contains all instruction of the buffer.
+/// This type represents a buffer of extended instructions, it owns a [`Vec<ExtendedInstruction>`]
+/// that contains all instruction of the buffer.
 #[derive(Clone, Debug)]
 pub struct ExtendedInstructionBuffer {
     instructions: Vec<ExtendedInstruction>,
@@ -125,15 +122,15 @@ impl<'a> IntoIterator for &'a ExtendedInstructionBuffer {
     type Item = (usize, &'a ExtendedInstruction);
     type IntoIter = IntoIter<'a>;
 
-    /// Create an iterator on this extended instructions buffer. This iterator
-    /// also provide the index of the current instruction as first element.
+    /// Create an iterator on this extended instructions buffer. This iterator also provide the
+    /// index of the current instruction as first element.
     fn into_iter(self) -> Self::IntoIter {
         IntoIter { iterated_instructions: self.instructions.iter(), current_index: 0 }
     }
 }
 
-/// Structure used to represents an iterator on a [`ExtendedBytecodeBuffer`].
-/// This iterates on each instruction with its associated final index.
+/// Structure used to represents an iterator on a [`ExtendedBytecodeBuffer`]. This iterates on each
+/// instruction with its associated final index.
 pub struct IntoIter<'a> {
     iterated_instructions: std::slice::Iter<'a, ExtendedInstruction>,
     current_index: usize,
@@ -175,20 +172,18 @@ impl ExtendedInstructionBuffer {
         res
     }
 
-    /// Shortcut to add an [`ExtendedInstructionVariant::Goto`] instruction to
-    /// the buffer.
+    /// Shortcut to add an [`ExtendedInstructionVariant::Goto`] instruction to the buffer.
     pub fn goto(&mut self, label: Label, next_available_slot: u8) {
         self.add_instruction(None, ExtendedInstructionVariant::Goto { label, next_available_slot });
     }
 
-    /// Shortcut to add an [`ExtendedInstructionVariant::Loop`] instruction to
-    /// the buffer.
+    /// Shortcut to add an [`ExtendedInstructionVariant::Loop`] instruction to the buffer.
     pub fn r#loop(&mut self, label: Label, next_available_slot: u8) {
         self.add_instruction(None, ExtendedInstructionVariant::Loop { label, next_available_slot });
     }
 
-    /// Shortcut to add a label in the buffer. This label is applying to the
-    /// next instruction to be added to this buffer.
+    /// Shortcut to add a label in the buffer. This label is applying to the next instruction to be
+    /// added to this buffer.
     pub fn label(&mut self, label: Label) {
         self.add_instruction(None, ExtendedInstructionVariant::Label(label));
     }
@@ -201,14 +196,13 @@ impl ExtendedInstructionBuffer {
         );
     }
 
-    /// Shortcut to add an `ABC` bytecode instruction to this buffer with no
-    /// location information.
+    /// Shortcut to add an `ABC` bytecode instruction to this buffer with no location information.
     pub fn abc_no_loc(&mut self, op_code: u8, a: u8, b: u8, c: u8) {
         self.add_instruction(None, ExtendedInstructionVariant::ABC { op_code, a, b, c });
     }
 
-    /// Shortcut to add an `ABC` bytecode instruction to this buffer with
-    /// eventual location information.
+    /// Shortcut to add an `ABC` bytecode instruction to this buffer with eventual location
+    /// information.
     pub fn abc_maybe_loc(
         &mut self,
         maybe_origin_location: Option<&SourceSection>,
@@ -231,14 +225,13 @@ impl ExtendedInstructionBuffer {
         );
     }
 
-    /// Shortcut to add an `AD` bytecode instruction to this buffer with no
-    /// location information.
+    /// Shortcut to add an `AD` bytecode instruction to this buffer with no location information.
     pub fn ad_no_loc(&mut self, op_code: u8, a: u8, d: u16) {
         self.add_instruction(None, ExtendedInstructionVariant::AD { op_code, a, d });
     }
 
-    /// Shortcut to add an `AD` bytecode instruction to this buffer with
-    /// eventual location information.
+    /// Shortcut to add an `AD` bytecode instruction to this buffer with eventual location
+    /// information.
     pub fn ad_maybe_loc(
         &mut self,
         maybe_origin_location: Option<&SourceSection>,
@@ -269,8 +262,8 @@ impl ExtendedInstructionBuffer {
 
     // --- Information extraction methods
 
-    /// Get a newly allocated vector with all LuaJIT instructions stored in
-    /// this extended bytecode buffer.
+    /// Get a newly allocated vector with all LuaJIT instructions stored in this extended bytecode
+    /// buffer.
     pub fn to_instructions(&self, owning_prototype_location: &SourceSection) -> Vec<Instruction> {
         // Get the map associating each label to an instruction index
         let label_map = self.label_map();
@@ -280,15 +273,13 @@ impl ExtendedInstructionBuffer {
         let mut previous_source_line = owning_prototype_location.start.line;
         let mut index = 0;
         for inst in &self.instructions {
-            // Start by getting the source line of the instruction to be
-            // emitted.
+            // Start by getting the source line of the instruction to be emitted
             let inst_source_line = inst
                 .origin_location
                 .as_ref()
                 .map_or(previous_source_line, |l| l.start.line);
 
-            // Then, translate the extended instruction variant to a pure
-            // LuaJIT instruction.
+            // Then, translate the extended instruction variant to a pure LuaJIT instruction
             match &inst.variant {
                 ExtendedInstructionVariant::ABC { op_code, a, b, c } => {
                     instructions.push(Instruction::abc(*op_code, *a, *b, *c, inst_source_line));
@@ -329,8 +320,7 @@ impl ExtendedInstructionBuffer {
         instructions
     }
 
-    /// Get the map associating each label to the index of the instruction
-    /// the it is labeling.
+    /// Get the map associating each label to the index of the instruction the it is labeling.
     pub fn label_map(&self) -> HashMap<Label, usize> {
         let mut res: HashMap<Label, usize> = HashMap::new();
         self.into_iter().for_each(|(index, inst)| {
@@ -341,11 +331,10 @@ impl ExtendedInstructionBuffer {
         res
     }
 
-    /// Get the location of the instruction in this prototype at the provided
-    /// program counter index. This function only considers instructions that
-    /// may end in the final [`crate::bytecode::Prototype`] for indexing. See
-    /// [`Self::to_instructions`] for more information.
-    /// If there is no location information available for the instruction, this
+    /// Get the location of the instruction in this prototype at the provided program counter index.
+    /// This function only considers instructions that may end in the final
+    /// [`crate::bytecode::Prototype`] for indexing. See [`Self::to_instructions`] for more
+    /// information. If there is no location information available for the instruction, this
     /// function returns [`None`]
     pub fn get_exact_location(&self, program_counter: usize) -> Option<&SourceSection> {
         self.into_iter().find_map(|(index, instruction)| {
@@ -359,13 +348,12 @@ impl ExtendedInstructionBuffer {
         })
     }
 
-    /// Get the location of the instruction in this prototype at the provided
-    /// program counter index. This function only considers instructions that
-    /// may end in the final [`crate::bytecode::Prototype`] for indexing. See
-    /// [`Self::to_instructions`] for more information.
-    /// If no location information are available for the instruction, this
-    /// function will try to return the nearest previous location information
-    /// or the provided default location if there is none.
+    /// Get the location of the instruction in this prototype at the provided program counter index.
+    /// This function only considers instructions that may end in the final
+    /// [`crate::bytecode::Prototype`] for indexing. See [`Self::to_instructions`] for more
+    /// information. If no location information are available for the instruction, this function
+    /// will try to return the nearest previous location information or the provided default
+    /// location if there is none.
     pub fn get_location_or_default<'a>(
         &'a self,
         program_counter: usize,
@@ -391,16 +379,13 @@ impl ExtendedInstructionBuffer {
     }
 }
 
-/// This type represents an instruction from the extended instruction set. It
-/// is able to represents all LuaJIT instructions and some higher level custom
-/// concepts as "labels" and "goto".
-/// It also contains the origin location of the instruction which is the source
-/// section that this instruction is coming from. It used for error display and
-/// debug purposes.
+/// This type represents an instruction from the extended instruction set. It is able to represents
+/// all LuaJIT instructions and some higher level custom concepts as "labels" and "goto". It also
+/// contains the origin location of the instruction which is the source section that this
+/// instruction is coming from. It used for error display and debug purposes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExtendedInstruction {
-    /// This field is an option because some instructions may not have any
-    /// origin location.
+    /// This field is an option because some instructions may not have any origin location.
     pub origin_location: Option<SourceSection>,
 
     pub variant: ExtendedInstructionVariant,
@@ -421,10 +406,8 @@ pub enum ExtendedInstructionVariant {
         d: u16,
     },
 
-    /// This instruction variant represents a label in the instruction flow
-    /// that may be referred to.
-    /// The instruction following this label instruction is considered as
-    /// labeled by it.
+    /// This instruction variant represents a label in the instruction flow that may be referred to.
+    /// The instruction following this label instruction is considered as labeled by it.
     Label(Label),
 
     /// Goto a specific label.
@@ -433,16 +416,16 @@ pub enum ExtendedInstructionVariant {
         next_available_slot: u8,
     },
 
-    /// Flag the start of a loop in the bytecode. This is used to allow the JIT
-    /// compiler to perform tracing on the emitted bytecode.
+    /// Flag the start of a loop in the bytecode. This is used to allow the JIT compiler to perform
+    /// tracing on the emitted bytecode.
     Loop {
         label: Label,
         next_available_slot: u8,
     },
 }
 
-/// This type represents data collected during the compilation for a local
-/// variable, this is used for debug information emission.
+/// This type represents data collected during the compilation for a local variable, this is used
+/// for debug information emission.
 #[derive(Debug)]
 pub struct ExtendedVariableData {
     /// Debug name of the local variable.
@@ -456,8 +439,7 @@ pub struct ExtendedVariableData {
 }
 
 impl ExtendedVariableData {
-    /// Get a [`crate::bytecode::VariableData`] instance from this extended
-    /// variable data holder.
+    /// Get a [`crate::bytecode::VariableData`] instance from this extended variable data holder.
     fn to_variable_data(&self, label_map: &HashMap<usize, usize>) -> VariableData {
         VariableData {
             name: self.name.clone(),

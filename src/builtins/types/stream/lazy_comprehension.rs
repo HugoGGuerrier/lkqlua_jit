@@ -1,8 +1,7 @@
 //! # Lazy comprehension stream implementation
 //!
-//! This module defines the "lazy comprehension" implementation of the "Stream"
-//! LKQL type. This implementation generates a new stream by processing other
-//! iterables with a body function.
+//! This module defines the "lazy comprehension" implementation of the "Stream" LKQL type. This
+//! implementation generates a new stream by processing other iterables with a body function.
 
 use crate::{
     builtins::{
@@ -13,25 +12,21 @@ use crate::{
 };
 use const_format::formatcp;
 
-/// Name of the field where the body of the comprehension is stored. This body
-/// is a functional value that is going to be called with elements of source
-/// collections to process. This function returns the result of the processing,
-/// or `nil` if there is no return value.
+/// Name of the field where the body of the comprehension is stored. This body is a functional value
+/// that is going to be called with elements of source collections to process. This function returns
+/// the result of the processing, or `nil` if there is no return value.
 pub const BODY_FIELD: &str = "field@body";
 
 /// Name of the internal field containing collections to iterate on.
 pub const COLLECTIONS_FIELD: &str = "field@collections";
 
-/// Name of the field storing whether the work is finished in the comprehension
-/// instance.
+/// Name of the field storing whether the work is finished in the comprehension instance.
 const FINISHED_FIELD: &str = "field@finished";
 
-/// Name of the field that contains current iterators on collections to iterate
-/// on.
+/// Name of the field that contains current iterators on collections to iterate on.
 const ITERATORS_FIELD: &str = "field@iterators";
 
-/// Name of the internal field that contains current arguments to pass to the
-/// comprehension body.
+/// Name of the internal field that contains current arguments to pass to the comprehension body.
 const ARGS_FIELD: &str = "field@args";
 
 pub const SPECIALIZATION: TypeImplementation = TypeImplementation {
@@ -42,8 +37,8 @@ pub const SPECIALIZATION: TypeImplementation = TypeImplementation {
     registering_function: None,
 };
 
-/// Lua function called when fetching the next element of the comprehension.
-/// This function mutates the internal state of the `self` value.
+/// Lua function called when fetching the next element of the comprehension. This function mutates
+/// the internal state of the `self` value.
 const NEXT: RuntimeValue = RuntimeValue::Callable(Function::LuaFunction(
     formatcp!(
     "function (self)

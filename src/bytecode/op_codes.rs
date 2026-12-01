@@ -2,10 +2,9 @@
 
 //! # Bytecode instructions
 //!
-//! This module contains all available LuaJIT bytecode operations codes, with
-//! a comprehensive documentation about their format and semantics.
-//! In the LuaJIT bytecode format, an instruction is always the same size:
-//! 32bits. An instruction structure may be one of the two following:
+//! This module contains all available LuaJIT bytecode operations codes, with a comprehensive
+//! documentation about their format and semantics. In the LuaJIT bytecode format, an instruction is
+//! always the same size: 32bits. An instruction structure may be one of the two following:
 //!
 //! ```text
 //! B (1 byte)
@@ -26,8 +25,8 @@
 //!   * `A`, `B`, `C` and `D` -> Operands
 //!   * `OP` -> Operation code
 //!
-//! The kind of an instruction is defined by its operation code.
-//! Instructions operands may have on of the following types:
+//! The kind of an instruction is defined by its operation code. Instructions operands may have on
+//! of the following types:
 //!   * slot -> Local variable slot index
 //!   * rslot -> Local variable slot index (read-only)
 //!   * uv: Up-value index
@@ -41,55 +40,48 @@
 //!   * cdata: Complex constant, index into constant table
 //!   * jump: Branch target, relative to next instruction, biased with 0x8000
 //!
-//! Additionally to operands, the `MULTRES` variable may be accessed by
-//! some operations to perform computing. `MULTRES` is an internal variable
-//! that keeps track of the number of results returned by the previous call or
-//! by `VARG` operation.
+//! Additionally to operands, the `MULTRES` variable may be accessed by some operations to perform
+//! computing. `MULTRES` is an internal variable that keeps track of the number of results returned
+//! by the previous call or by `VARG` operation.
 
 // ----- Variable comparison operations -----
 
-/// Jump if A < D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A < D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: slot
 /// ```
 pub const ISLT: u8 = 0x00;
 
-/// Jump if A >= D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A >= D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: slot
 /// ```
 pub const ISGE: u8 = 0x01;
 
-/// Jump if A <= D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A <= D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: slot
 /// ```
 pub const ISLE: u8 = 0x02;
 
-/// Jump if A > D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A > D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: slot
 /// ```
 pub const ISGT: u8 = 0x03;
 
-/// Jump if A == D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A == D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: slot
 /// ```
 pub const ISEQV: u8 = 0x04;
 
-/// Jump if A != D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A != D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: slot
@@ -98,16 +90,14 @@ pub const ISNEV: u8 = 0x05;
 
 // ----- String constant comparison operations -----
 
-/// Jump if A == D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A == D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: string
 /// ```
 pub const ISEQS: u8 = 0x06;
 
-/// Jump if A != D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A != D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: string
@@ -116,16 +106,14 @@ pub const ISNES: u8 = 0x07;
 
 // ----- Numeric constant comparison operations -----
 
-/// Jump if A == D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A == D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: num
 /// ```
 pub const ISEQN: u8 = 0x08;
 
-/// Jump if A != D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A != D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: num
@@ -134,16 +122,14 @@ pub const ISNEN: u8 = 0x09;
 
 // ----- Primitive comparison operations -----
 
-/// Jump if A == D (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if A == D (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// A: slot
 /// D: pri
 /// ```
 pub const ISEQP: u8 = 0x0A;
 
-/// Jump if A != D (Always followed by a [`JMP`] instruction holding the
-/// branching target)/
+/// Jump if A != D (Always followed by a [`JMP`] instruction holding the branching target)/
 /// ```text
 /// A: slot
 /// D: pri
@@ -152,16 +138,16 @@ pub const ISNEP: u8 = 0x0B;
 
 // ----- Unary copy and test operations -----
 
-/// Copy D to A and jump, if D is true (Always followed by a [`JMP`]
-/// instruction holding the branching target).
+/// Copy D to A and jump, if D is true (Always followed by a [`JMP`] instruction holding the
+/// branching target).
 /// ```text
 /// A: slot
 /// D: slot
 /// ```
 pub const ISTC: u8 = 0x0C;
 
-/// Copy D to A and jump, if D is false (Always followed by a [`JMP`]
-/// instruction holding the branching target).
+/// Copy D to A and jump, if D is false (Always followed by a [`JMP`] instruction holding the
+/// branching target).
 /// ```text
 /// A: slot
 /// D: slot
@@ -170,15 +156,13 @@ pub const ISFC: u8 = 0x0D;
 
 // ----- Unary test operations -----
 
-/// Jump if D is true (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if D is true (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// D: slot
 /// ```
 pub const IST: u8 = 0x0E;
 
-/// Jump if D is false (Always followed by a [`JMP`] instruction holding the
-/// branching target).
+/// Jump if D is false (Always followed by a [`JMP`] instruction holding the branching target).
 /// ```text
 /// D: slot
 /// ```
@@ -364,8 +348,7 @@ pub const MODVV: u8 = 0x24;
 /// ```
 pub const POW: u8 = 0x25;
 
-/// Set A to the result of the concatenation of all values from B to C (both
-/// inclusive).
+/// Set A to the result of the concatenation of all values from B to C (both inclusive).
 /// ```text
 /// A: slot
 /// B: slot
@@ -562,9 +545,8 @@ pub const TSETS: u8 = 0x3D;
 /// ```
 pub const TSETB: u8 = 0x3E;
 
-/// Set A-1[D],A-1[D+1]...A-1[D+MULTRES] = A,A+1...A+MULTRES.
-/// D must be a floating point constant and only the 32 lowest bits of the
-/// mantissa is going to be used as an index.
+/// Set A-1[D],A-1[D+1]...A-1[D+MULTRES] = A,A+1...A+MULTRES. D must be a floating point constant
+/// and only the 32 lowest bits of the mantissa is going to be used as an index.
 /// ```text
 /// A: slot
 /// D: num
@@ -608,11 +590,10 @@ pub const CALLT: u8 = 0x44;
 
 // ----- Iterator and var-args handling operations -----
 
-/// Call an iterator function located at A-3 with parameters A-2 and A-1,
-/// placing the result into A,A+1...A+B-2.
-/// This instruction perform a copy of A-3, A-2 and A-1 respectively into slots
-/// A, A+1 and A+2 to preserve iteration information.
-/// C is always 3 because an iteration function always accepts 2 parameters.
+/// Call an iterator function located at A-3 with parameters A-2 and A-1, placing the result into
+/// A,A+1...A+B-2. This instruction perform a copy of A-3, A-2 and A-1 respectively into slots A,
+/// A+1 and A+2 to preserve iteration information. C is always 3 because an iteration function
+/// always accepts 2 parameters.
 /// ```text
 /// A: slot
 /// B: lit
@@ -620,12 +601,11 @@ pub const CALLT: u8 = 0x44;
 /// ```
 pub const ITERC: u8 = 0x45;
 
-/// Specialized version of the [`ITERC`] instruction, if the iteration function
-/// is `next`.
+/// Specialized version of the [`ITERC`] instruction, if the iteration function is `next`.
 pub const ITERN: u8 = 0x46;
 
-/// Set A,A+1...A+B-2 to variable arguments. C holds the number of fixed
-/// arguments of the enclosing function.
+/// Set A,A+1...A+B-2 to variable arguments. C holds the number of fixed arguments of the enclosing
+/// function.
 /// ```text
 /// A: slot
 /// B: lit
@@ -633,8 +613,8 @@ pub const ITERN: u8 = 0x46;
 /// ```
 pub const VARG: u8 = 0x47;
 
-/// Runtime check to ensure the iteration function is `next`, if not, the loop
-/// is un-specialized into generic [`ITERC`] and [`JMP`].
+/// Runtime check to ensure the iteration function is `next`, if not, the loop is un-specialized
+/// into generic [`ITERC`] and [`JMP`].
 pub const ISNEXT: u8 = 0x48;
 
 // ----- Return operations -----
@@ -669,13 +649,11 @@ pub const RET1: u8 = 0x4C;
 
 // ----- Numeric loop operations -----
 
-/// Numeric loop initialization, A is the base slot from which loop information
-/// are contained:
+/// Numeric loop initialization, A is the base slot from which loop information are contained:
 ///   * A -> The loop init index
 ///   * A+1 -> The loop stop bound
 ///   * A+2 -> The loop step
-///   * A+3 -> Is the loop current index, this slot is modified when calling
-///     a [`FORL`] instruction.
+///   * A+3 -> Is the loop current index, this slot is modified when calling a [`FORL`] instruction.
 ///
 /// D is just pointing to the instruction located immediately after the loop.
 /// ```text
@@ -689,8 +667,8 @@ pub const JFORI: u8 = 0x4E;
 
 /// Step forward in the loop execution:
 ///   * Set A to A + A+2
-///   * Test if the loop is finished, if so just continue to the next
-///     instruction, else set A+3 to A and jump to D
+///   * Test if the loop is finished, if so just continue to the next instruction, else set A+3 to A
+///     and jump to D
 /// ```text
 /// A: slot
 /// D: jump
@@ -705,9 +683,8 @@ pub const JFORL: u8 = 0x51;
 
 // ----- Iterator loop operations -----
 
-/// Check that the first result of an [`ITERC`] instruction is not `nil`, if so
-/// the result is copied to A-1 and jump to D, else just continue to the next
-/// instruction.
+/// Check that the first result of an [`ITERC`] instruction is not `nil`, if so the result is copied
+/// to A-1 and jump to D, else just continue to the next instruction.
 pub const ITERL: u8 = 0x52;
 
 /// Interpreted iterator loop test (do not use in code generation).
@@ -738,8 +715,7 @@ pub const JMP: u8 = 0x58;
 
 // ----- Function headers -----
 
-/// Declare a function with fixed arguments, used by the engine for tracing
-/// purposes.
+/// Declare a function with fixed arguments, used by the engine for tracing purposes.
 pub const FUNCF: u8 = 0x59;
 
 /// Declare a function with fixed arguments, force interpreter.

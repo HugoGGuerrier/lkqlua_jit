@@ -1,8 +1,7 @@
 //! # LKQL analysis library
 //!
-//! This module contains all entities required to load an analysis library
-//! that is going to be used by the LKQL engine to perform queries on the
-//! analyzed code base.
+//! This module contains all entities required to load an analysis library that is going to be used
+//! by the LKQL engine to perform queries on the analyzed code base.
 
 use crate::{
     Config,
@@ -24,17 +23,16 @@ use crate::{
 };
 use std::{cmp::min, ffi::c_int, path::PathBuf};
 
-/// This type represents a loaded Langkit Lua analysis library. It offers an
-/// abstraction in the Rust world to access all useful information stored in
-/// it.
+/// This type represents a loaded Langkit Lua analysis library. It offers an abstraction in the Rust
+/// world to access all useful information stored in it.
 #[derive(Debug)]
 pub struct AnalysisLibrary {
     pub(crate) node_types: NodeTypeRepo,
 }
 
 impl AnalysisLibrary {
-    /// Load a Langkit analysis library following the provided configuration
-    /// and parse files to analyze.
+    /// Load a Langkit analysis library following the provided configuration and parse files to
+    /// analyze.
     pub(super) fn new(
         lua_state: LuaState,
         config: &Config,
@@ -84,25 +82,21 @@ impl AnalysisLibrary {
         }
         pop(l, 1);
 
-        // Configure struct based Langkit types be compatible with the "Object"
-        // LKQL type.
+        // Configure struct based Langkit types be compatible with the "Object" LKQL type
         for obj_type in ["SourceLocation", "SourceLocationRange", "Diagnostic"] {
             Self::init_type_compatibility(l, obj_type, &obj::TYPE, &obj::IMPLEMENTATION);
         }
 
-        // Configure the "ArrayBase" Langkit type to be compatible with the
-        // "List" LKQL type.
+        // Configure the "ArrayBase" Langkit type to be compatible with the "List" LKQL type
         Self::init_type_compatibility(l, "ArrayBase", &list::TYPE, &list::IMPLEMENTATION);
 
-        // Configure all structure types to be compatible with the "Object"
-        // LKQL type.
+        // Configure all structure types to be compatible with the "Object" LKQL type
         let struct_types = Self::get_struct_types(l);
         for struct_type in &struct_types {
             Self::init_type_compatibility(l, struct_type, &obj::TYPE, &obj::IMPLEMENTATION);
         }
 
-        // Then extract all node types defined by the library and initialize
-        // them.
+        // Then extract all node types defined by the library and initialize them
         let node_types = Self::get_node_types(l, builtin_types.next_free_tag());
         for node_type in &node_types.registered_types {
             Self::init_node_type(l, node_type);
@@ -118,8 +112,8 @@ impl AnalysisLibrary {
         Ok(Self { node_types })
     }
 
-    /// Internal helper to create a new analysis context from the loaded
-    /// analysis library and store it in the Lua state.
+    /// Internal helper to create a new analysis context from the loaded analysis library and store
+    /// it in the Lua state.
     fn create_analysis_context(l: LuaState) -> Result<(), DiagnosticCollector> {
         get_global(l, G_ANALYSIS_LIB);
         get_field(l, -1, "AnalysisContext");
@@ -130,8 +124,7 @@ impl AnalysisLibrary {
         Ok(())
     }
 
-    /// Internal helper to parse all provided sources and place results in the
-    /// associated Lua state.
+    /// Internal helper to parse all provided sources and place results in the associated Lua state.
     fn parse_sources(l: LuaState, sources: &[PathBuf]) -> Result<(), DiagnosticCollector> {
         // Create analysis unit and root tables
         let array_size = min(sources.len(), i32::MAX as usize) as i32;
@@ -164,8 +157,8 @@ impl AnalysisLibrary {
         Ok(())
     }
 
-    /// Internal helper to get a Rust vector containing all structure types
-    /// defined by the analysis library.
+    /// Internal helper to get a Rust vector containing all structure types defined by the analysis
+    /// library.
     fn get_struct_types(l: LuaState) -> Vec<String> {
         // Get all struct types in Lua
         get_global(l, G_ANALYSIS_LIB);
@@ -215,8 +208,7 @@ impl AnalysisLibrary {
             }
             pop(l, 2);
 
-            // Add the node type, its tag and its bases to the information
-            // vector.
+            // Add the node type, its tag and its bases to the information vector
             node_type_info.push((node_type_name, next_tag, base_type_names));
             next_tag += 1;
         }
@@ -244,8 +236,8 @@ impl AnalysisLibrary {
         node_type_repo
     }
 
-    /// Initialize the type named after `lua_type` in the analysis library to
-    /// be fully compatible with the provided `builtin_type`.
+    /// Initialize the type named after `lua_type` in the analysis library to be fully compatible
+    /// with the provided `builtin_type`.
     fn init_type_compatibility(
         l: LuaState,
         lua_type: &str,
@@ -301,8 +293,8 @@ impl AnalysisLibrary {
         pop(l, 2);
     }
 
-    /// Internal helper to initialize the provided node type in the currently
-    /// loaded analysis library.
+    /// Internal helper to initialize the provided node type in the currently loaded analysis
+    /// library.
     fn init_node_type(l: LuaState, node_type: &NodeType) {
         // Get the Lua type
         get_global(l, G_ANALYSIS_LIB);
@@ -337,8 +329,7 @@ impl AnalysisLibrary {
         pop(l, 3);
     }
 
-    /// Internal helper to register the LKQL `null` value in the provided Lua
-    /// state.
+    /// Internal helper to register the LKQL `null` value in the provided Lua state.
     fn register_null_value(l: LuaState) {
         // Get the name of the root node type
         get_global(l, G_ANALYSIS_LIB);
@@ -352,8 +343,7 @@ impl AnalysisLibrary {
         pop(l, 3);
     }
 
-    /// Internal helper to setup the error formatting function in the loaded
-    /// analysis library.
+    /// Internal helper to setup the error formatting function in the loaded analysis library.
     fn register_error_formatter(l: LuaState) {
         get_global(l, G_ANALYSIS_LIB);
         get_field(l, -1, "Exception");
@@ -362,8 +352,8 @@ impl AnalysisLibrary {
         pop(l, 2);
     }
 
-    /// Internal helper used to call a function value and return [`Err`] if an
-    /// error occur during its execution.
+    /// Internal helper used to call a function value and return [`Err`] if an error occur during
+    /// its execution.
     fn pcall(l: LuaState, arg_count: i32) -> Result<(), DiagnosticCollector> {
         if let Err(msg) = safe_call(l, arg_count, Some(1), None) {
             Err(DiagnosticCollector::from(Diagnostic::error_msg(msg)))
@@ -373,9 +363,8 @@ impl AnalysisLibrary {
     }
 }
 
-/// This type is used to represent a repository where node types are stored. A
-/// repository is created from an analysis library by using its introspection
-/// utils.
+/// This type is used to represent a repository where node types are stored. A repository is created
+/// from an analysis library by using its introspection utils.
 #[derive(Debug)]
 pub struct NodeTypeRepo {
     pub registered_types: Vec<NodeType>,
@@ -392,8 +381,7 @@ impl NodeTypeRepo {
     }
 }
 
-/// This type represents a node type defined by the currently used analysis
-/// library.
+/// This type represents a node type defined by the currently used analysis library.
 #[derive(Debug)]
 pub struct NodeType {
     pub name: String,

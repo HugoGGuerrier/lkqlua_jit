@@ -11,9 +11,8 @@ pub mod indexable;
 pub mod iterable;
 pub mod sized;
 
-/// This type represents an LKQL built-in trait. A trait represents a set of
-/// constraints that can be applied to a built-in type. A type may implements
-/// multiple traits in the same time.
+/// This type represents an LKQL built-in trait. A trait represents a set of constraints that can be
+/// applied to a built-in type. A type may implements multiple traits in the same time.
 #[derive(Debug, PartialEq, Eq)]
 pub struct BuiltinTrait {
     pub name: &'static str,
@@ -22,15 +21,13 @@ pub struct BuiltinTrait {
 }
 
 impl BuiltinTrait {
-    /// Get the name of the field to get on a value to check at runtime if it
-    /// implements this trait.
+    /// Get the name of the field to get on a value to check at runtime if it implements this trait.
     pub fn runtime_field(&self) -> String {
         format!("trait@{}", self.name)
     }
 
-    /// Check that the provided built-in type is correctly implementing this
-    /// trait. If not this function return a list of fields missing in the
-    /// type.
+    /// Check that the provided built-in type is correctly implementing this trait. If not this
+    /// function return a list of fields missing in the type.
     pub fn check_type(&self, t: &'static BuiltinType) -> Result<(), Vec<String>> {
         let mut missing_fields = Vec::new();
 
@@ -91,9 +88,9 @@ impl BuiltinTrait {
     }
 }
 
-/// This type represents a field that is required by a trait, it is used to
-/// check that a type which implements a trait is defining required field. Each
-/// variant has a string corresponding the name of the required field.
+/// This type represents a field that is required by a trait, it is used to check that a type which
+/// implements a trait is defining required field. Each variant has a string corresponding the name
+/// of the required field.
 #[derive(Debug, PartialEq, Eq)]
 pub enum RequiredField {
     Value(&'static str),

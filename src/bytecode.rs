@@ -1,15 +1,15 @@
 //! # LuaJIT bytecode module
 //!
-//! This module contains all required information and data to produce valid
-//! LuaJIT bytecode buffers (version 2).
+//! This module contains all required information and data to produce valid LuaJIT bytecode buffers
+//! (version 2).
 //!
 //! A LuaJIT bytecode buffer has the following structure:
 //!   * A header containing information about the execution context
 //!   * Multiple function prototypes
 //!   * One byte set to `0` to flag the buffer end
 //!
-//! The last prototype is considered as the "main" function and is
-//! automatically executed, it must be variadic.
+//! The last prototype is considered as the "main" function and is automatically executed, it must
+//! be variadic.
 //!
 //! ## The header part
 //!
@@ -59,26 +59,23 @@
 //! ```
 //!
 //! With:
-//!   * `SIZE` -> The size of the whole function prototype, without the `SIZE`
-//!     field
-//!   * `FRAME_SIZE` -> The number of local slots used during the function
-//!     execution
+//!   * `SIZE` -> The size of the whole function prototype, without the `SIZE` field
+//!   * `FRAME_SIZE` -> The number of local slots used during the function execution
 //!
-//! When a function is called, arguments are placed in first slots of the
-//! frame, following their declaration order. Example:
+//! When a function is called, arguments are placed in first slots of the frame, following their
+//! declaration order. Example:
 //!
 //! ```lua
 //! function test(a, b) end
 //! ```
 //!
-//! In the bytecode representation of the previous Lua code, `a` variable is
-//! stored in the local slot `0` and `b` in the slot `1`.
+//! In the bytecode representation of the previous Lua code, `a` variable is stored in the local
+//! slot `0` and `b` in the slot `1`.
 //!
 //! ## The constant table
 //!
-//! `CONSTANT_TABLE` is a section at the end of every function prototype which
-//! contains all constants used in the function along with some debug
-//! information. Its structure is:
+//! `CONSTANT_TABLE` is a section at the end of every function prototype which contains all
+//! constants used in the function along with some debug information. Its structure is:
 //!
 //! ```text
 //! UPVALUE_CONSTS (1 short16[UPVAL_COUNT])
@@ -91,21 +88,18 @@
 //!
 //! ### Up-value constants
 //!
-//! An "up-value" (shortened "UV") is an index that correspond to a local slot
-//! or an UV constant in the parent scope that is referenced in the function.
-//! This is used to encode the "closure" concept in LuaJIT.
-//! An UV constant is a 2-byte value representing an index and a flag. The two
-//! highest bits tells whether the index is about a local variable or another
-//! UV in the parent scope. Example:
-//!   * `0b1100000000000001` -> Enclose the local slot in the parent scope with
-//!     index "1"
-//!   * `0b0000000000000001` -> Enclose the UV constant in the parent scope
-//!     with index "1"
+//! An "up-value" (shortened "UV") is an index that correspond to a local slot or an UV constant in
+//! the parent scope that is referenced in the function. This is used to encode the "closure"
+//! concept in LuaJIT. An UV constant is a 2-byte value representing an index and a flag. The two
+//! highest bits tells whether the index is about a local variable or another UV in the parent
+//! scope. Example:
+//!   * `0b1100000000000001` -> Enclose the local slot in the parent scope with index "1"
+//!   * `0b0000000000000001` -> Enclose the UV constant in the parent scope with index "1"
 //!
 //! ### Complex constants
 //!
-//! The complex constant table is reversed, meaning that constant with the
-//! index 0 is the last one in the table.
+//! The complex constant table is reversed, meaning that constant with the index 0 is the last one
+//! in the table.
 //!
 //! A `COMPLEX_CONST` in the LuaJIT bytecode is composed of two parts:
 //!
@@ -135,13 +129,12 @@
 //! MAP ((TABLE_CONSTANT, TABLE_CONSTANT)[HASH_ITEM_COUNT])
 //! ```
 //!
-//! **IMPORTANT:** Since Lua table are 1-indexed, if a table constant owns array
-//! items, `nil` value inserted at the first position and counted in the
-//! `ARRAY_ITEM_COUNT` value.
+//! **IMPORTANT:** Since Lua table are 1-indexed, if a table constant owns array items, `nil` value
+//! inserted at the first position and counted in the `ARRAY_ITEM_COUNT` value.
 //!
-//! A `TABLE_CONSTANT` is a value that follow the same principle as
-//! `COMPLEX_CONSTANT`: an ULEB128 as kind with a constant data which size
-//! is depending of the type, as the following description shows:
+//! A `TABLE_CONSTANT` is a value that follow the same principle as `COMPLEX_CONSTANT`: an ULEB128
+//! as kind with a constant data which size is depending of the type, as the following description
+//! shows:
 //!
 //! ```text
 //! TABLE_CONSTANT_KIND (1 uleb128) = {
@@ -155,23 +148,20 @@
 //! TABLE_CONSTANT_DATA (~ depending on TABLE_CONSTANT_KIND)
 //! ```
 //!
-//! Here are the encoding of `TABLE_CONSTANT_DATA` in function of the
-//! associated `TABLE_CONSTANT_KIND`:
-//!   * If `TABLE_CONSTANT_KIND` is `0`, `1` or `2` -> There is no
-//!     `TABLE_CONSTANT_DATA` field
-//!   * If `TABLE_CONSTANT_KIND` is `3` -> The data is a ULEB128 representing
-//!     the value of the i32 encoded integer
-//!   * If `TABLE_CONSTANT_KIND` is `4` -> The data field is a float64 encoded
-//!     as 2 ULEB128 numbers, first one being the low part of the number (32
-//!     lease significant bits), second one representing the high part (32
-//!     other bits
-//!   * If `TABLE_CONSTANT_KIND` is `5` or more -> The data represents a string
-//!     and follows the same rules as [string constants](#string-constants)
+//! Here are the encoding of `TABLE_CONSTANT_DATA` in function of the associated
+//! `TABLE_CONSTANT_KIND`:
+//!   * If `TABLE_CONSTANT_KIND` is `0`, `1` or `2` -> There is no `TABLE_CONSTANT_DATA` field
+//!   * If `TABLE_CONSTANT_KIND` is `3` -> The data is a ULEB128 representing the value of the i32
+//!     encoded integer
+//!   * If `TABLE_CONSTANT_KIND` is `4` -> The data field is a float64 encoded as 2 ULEB128 numbers,
+//!     first one being the low part of the number (32 lease significant bits), second one
+//!     representing the high part (32 other bits
+//!   * If `TABLE_CONSTANT_KIND` is `5` or more -> The data represents a string and follows the same
+//!     rules as [string constants](#string-constants)
 //!
 //! #### Integer constants
 //!
-//! I64 and U64 constants represents simple integers, they are encoded in the
-//! ULEB128 format.
+//! I64 and U64 constants represents simple integers, they are encoded in the ULEB128 format.
 //!
 //! #### Complex constants
 //!
@@ -179,31 +169,27 @@
 //!
 //! #### String constants
 //!
-//! A string constant is identified by a kind greater or equals to 5. Since the
-//! kind is an ULEB128 value, it also contains the length of the following
-//! string. Example:
+//! A string constant is identified by a kind greater or equals to 5. Since the kind is an ULEB128
+//! value, it also contains the length of the following string. Example:
 //!   * `0x08 0x66 0x6F 0x6F` -> Represents the string constant "foo"
 //!
 //! ### Numeric constants
 //!
-//! In the LuaJIT bytecode format, a numeric constant may represent either an
-//! integer or a number value. A number may be a decimal value, thus we need to
-//! represents this decimal part.
+//! In the LuaJIT bytecode format, a numeric constant may represent either an integer or a number
+//! value. A number may be a decimal value, thus we need to represents this decimal part.
 //!
-//! In order to encode those possibilities, in the first element of the ULEB128
-//! representation of the value, the least significant bit tells whether the
-//! numeric constant is an integer or a float value. Example:
-//!   * `0b00000010` -> Means that the value is an integer valued to "1"
-//!     (`0000001` == `1`)
-//!   * `0b00000011 0b00000101` -> Means that the value is a decimal with the
-//!     low part first, then the high part
+//! In order to encode those possibilities, in the first element of the ULEB128 representation of
+//! the value, the least significant bit tells whether the numeric constant is an integer or a float
+//! value. Example:
+//!   * `0b00000010` -> Means that the value is an integer valued to "1" (`0000001` == `1`)
+//!   * `0b00000011 0b00000101` -> Means that the value is a decimal with the low part first, then
+//!     the high part
 //!
-//! Integer values are represented using signed 32 bits integers, if the
-//! constant value cannot be represented in it, it becomes a float64 decimal
-//! constant.
+//! Integer values are represented using signed 32 bits integers, if the constant value cannot be
+//! represented in it, it becomes a float64 decimal constant.
 //!
-//! Decimal numbers are represented using float64 encoded values, their
-//! representation in the bytecode buffer is done as described bellow:
+//! Decimal numbers are represented using float64 encoded values, their representation in the
+//! bytecode buffer is done as described bellow:
 //!
 //! ```text
 //! LOW_PART = (1 uleb128)  // The 32 least significant bits of the f64 with
@@ -213,33 +199,29 @@
 //!
 //! ### Debug information
 //!
-//! The `DEBUG_INFO` section is a byte array at the end of an constant table
-//! that describes all required data to perform debugging operations on the
-//! current prototype. It is split into 3 parts:
-//!   * It starts with a sequence of line offsets, one for each instruction of
-//!     the prototype. An offset value is representing the difference between
-//!     the line the corresponding instruction is mapping to and the line the
-//!     prototype is starting from.
-//!     Each offset is encoded on the minimal unsigned number of bytes, meaning
-//!     that according to the number of lines in the prototype:
+//! The `DEBUG_INFO` section is a byte array at the end of an constant table that describes all
+//! required data to perform debugging operations on the current prototype. It is split into 3
+//! parts:
+//!   * It starts with a sequence of line offsets, one for each instruction of the prototype. An
+//!     offset value is representing the difference between the line the corresponding instruction
+//!     is mapping to and the line the prototype is starting from. Each offset is encoded on the
+//!     minimal unsigned number of bytes, meaning that according to the number of lines in the
+//!     prototype:
 //!       * <= 255: each line offset is encoded on 1 byte
 //!       * > 255 & <= 65,535: each line offset is encoded on 2 bytes
 //!       * > 65,535 & <= 4,294,967,295: each line offset is encoded on 4 bytes
-//!   * Then comes the up-value names section: this is a sequence of C-encoded
-//!     strings representing names of the up-values used in this prototype.
-//!     This sequence is in the same order as up-value constants.
-//!   * Finally, there are information about the local variables of the
-//!     prototype. This section is a sequence of variable data, ordered
-//!     following variable declaration order.
-//!     A variable data is structured like this:
-//!       * The variable name in a C-encoded string (ASCII chars with `\0` at
-//!         the end)
-//!       * The variable birth instruction as an ULEB128 encoded instruction
-//!         index difference from the previous local variable birth
-//!         instruction. If the current variable is the first one in the
-//!         sequence, this info is simply the birth instruction index.
-//!       * The variable death instruction as an ULEB128 encoded instruction
-//!         index difference from the birth instruction.
+//!   * Then comes the up-value names section: this is a sequence of C-encoded strings representing
+//!     names of the up-values used in this prototype. This sequence is in the same order as
+//!     up-value constants.
+//!   * Finally, there are information about the local variables of the prototype. This section is a
+//!     sequence of variable data, ordered following variable declaration order. A variable data is
+//!     structured like this:
+//!       * The variable name in a C-encoded string (ASCII chars with `\0` at the end)
+//!       * The variable birth instruction as an ULEB128 encoded instruction index difference from
+//!         the previous local variable birth instruction. If the current variable is the first one
+//!         in the sequence, this info is simply the birth instruction index.
+//!       * The variable death instruction as an ULEB128 encoded instruction index difference from
+//!         the birth instruction.
 //!
 //!     The variable information section is always terminated by a `0` byte.
 
@@ -256,10 +238,17 @@ pub const MAGIC: [u8; 3] = [0x1B, 0x4C, 0x4A];
 pub const CUR_VERSION: u8 = 0x02;
 pub const MAX_VERSION: u8 = 0x80;
 
-pub const FLAG_H_IS_BIG_ENDIAN: u8 = 0b00000001; // Whether the bytecode is encoded in big endian
-pub const FLAG_H_IS_STRIPPED: u8 = 0b00000010; // Whether the the bytecode is stripped (without debug info)
-pub const FLAG_H_HAS_FFI: u8 = 0b00000100; // Whether the bytecode has FFI access
-pub const FLAG_H_FR2: u8 = 0b00001000; // ???
+/// Whether the bytecode is encoded in big endian
+pub const FLAG_H_IS_BIG_ENDIAN: u8 = 0b00000001;
+
+/// Whether the the bytecode is stripped (without debug info)
+pub const FLAG_H_IS_STRIPPED: u8 = 0b00000010;
+
+/// Whether the bytecode has FFI access
+pub const FLAG_H_HAS_FFI: u8 = 0b00000100;
+
+/// ???
+pub const FLAG_H_FR2: u8 = 0b00001000;
 
 // ----- Prototype related constants -----
 
@@ -297,8 +286,8 @@ pub const PRIM_TRUE: u16 = 2;
 
 // ----- Bytecode emission helpers -----
 
-/// This structure represents an executable bytecode buffer, structured as
-/// specified in the [`bytecode`](mod@self) module.
+/// This structure represents an executable bytecode buffer, structured as specified in the
+/// [`bytecode`](mod@self) module.
 #[derive(Debug, PartialEq)]
 pub struct BytecodeUnit {
     /// Name of the source this bytecode buffer is coming from.
@@ -321,8 +310,7 @@ impl Display for BytecodeUnit {
 }
 
 impl BytecodeUnit {
-    /// Encode the bytecode described by [`self`] in the provided output
-    /// buffer.
+    /// Encode the bytecode described by [`self`] in the provided output buffer.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
         // Start by adding the magic bytes
         MAGIC.iter().for_each(|b| output_buffer.push(*b));
@@ -349,8 +337,7 @@ impl BytecodeUnit {
     }
 }
 
-/// This structure represents a function prototype in the LuaJIT bytecode
-/// encoding.
+/// This structure represents a function prototype in the LuaJIT bytecode encoding.
 #[derive(Debug, PartialEq)]
 pub struct Prototype {
     // --- Flags
@@ -371,12 +358,10 @@ pub struct Prototype {
     pub numeric_consts: Vec<NumericConstant>,
 
     // --- Debug information
-    /// The index first line of the prototype, first line of the source being
-    /// indexed as `1`.
+    /// The index first line of the prototype, first line of the source being indexed as `1`.
     pub first_line: u32,
 
-    /// Number of lines bellow the starting line that belongs to this
-    /// prototype.
+    /// Number of lines bellow the starting line that belongs to this prototype.
     pub line_count: u32,
     pub variable_data: Vec<VariableData>,
 }
@@ -448,11 +433,9 @@ impl Display for Prototype {
 }
 
 impl Prototype {
-    /// Encode the function prototype in the LuaJIT format in the given output
-    /// buffer.
+    /// Encode the function prototype in the LuaJIT format in the given output buffer.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
-        // Create a new byte vector, containing all bytes of the prototype
-        // except its size.
+        // Create a new byte vector, containing all bytes of the prototype except its size
         let mut prototype_bytes = Vec::<u8>::new();
 
         // Add the flags byte
@@ -479,8 +462,7 @@ impl Prototype {
         // Add the instruction count
         write_uleb128(&mut prototype_bytes, self.instructions.len() as u64);
 
-        // Get the debug section to know its size when emitting the first debug
-        // info part.
+        // Get the debug section to know its size when emitting the first debug info part
         let mut debug_section = self.debug_section();
 
         // Write the first debug information part
@@ -508,14 +490,12 @@ impl Prototype {
         // Add the debug section
         prototype_bytes.append(&mut debug_section);
 
-        // Finally copy the prototype bytes into the output buffer with its
-        // size.
+        // Finally copy the prototype bytes into the output buffer with its size
         write_uleb128(output_buffer, prototype_bytes.len() as u64);
         output_buffer.append(&mut prototype_bytes);
     }
 
-    /// Util function to create the debug data section as a byte buffer and
-    /// return it.
+    /// Util function to create the debug data section as a byte buffer and return it.
     fn debug_section(&self) -> Vec<u8> {
         // Create the debug data section
         let mut res: Vec<u8> = Vec::new();
@@ -545,8 +525,7 @@ impl Prototype {
             let _ = previous_data.insert(data);
         }
 
-        // Finally place the `0` at the debug section end and return the
-        // result.
+        // Finally place the `0` at the debug section end and return the result
         res.push(0);
         res
     }
@@ -558,8 +537,7 @@ pub struct Instruction {
     /// Operation code of this instruction.
     pub op_code: u8,
 
-    /// Variant part of the instruction, whether it as the AD or the ABC
-    /// layout.
+    /// Variant part of the instruction, whether it as the AD or the ABC layout.
     pub variant: InstructionVariant,
 
     /// The source line this instruction is from.
@@ -612,8 +590,7 @@ impl Instruction {
         Self { op_code, variant: InstructionVariant::AD { a, d }, source_line }
     }
 
-    /// Encode the instruction as a byte vector, following the current system
-    /// byte order.
+    /// Encode the instruction as a byte vector, following the current system byte order.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
         let mut le_inst = match &self.variant {
             InstructionVariant::ABC { a, b, c } => vec![self.op_code, *a, *c, *b],
@@ -651,12 +628,10 @@ pub struct UpValue {
 /// This enumeration represents the variant part of an up-value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpValueVariant {
-    /// Case where the up-value references a local slot in the parent
-    /// prototype.
+    /// Case where the up-value references a local slot in the parent prototype.
     ParentLocalSlot(u16),
 
-    /// Case where the up-value references another up-value in the parent
-    /// prototype.
+    /// Case where the up-value references another up-value in the parent prototype.
     ParentUpValue(u16),
 }
 
@@ -667,8 +642,7 @@ impl Display for UpValue {
 }
 
 impl UpValue {
-    /// Shortcut function to create an up-value to a local slot of the parent
-    /// frame.
+    /// Shortcut function to create an up-value to a local slot of the parent frame.
     pub fn parent_local(name: &str, local_slot: u16) -> Self {
         UpValue {
             name: String::from(name),
@@ -676,14 +650,13 @@ impl UpValue {
         }
     }
 
-    /// Shortcut function to create an up-value to an up-value of the parent
-    /// frame.
+    /// Shortcut function to create an up-value to an up-value of the parent frame.
     pub fn parent_up_value(name: &str, up_value: u16) -> Self {
         UpValue { name: String::from(name), variant: UpValueVariant::ParentUpValue(up_value) }
     }
 
-    /// Encode the up-value constant to the LuaJIT bytecode format and add the
-    /// result to the provided output buffer.
+    /// Encode the up-value constant to the LuaJIT bytecode format and add the result to the
+    /// provided output buffer.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
         match &self.variant {
             UpValueVariant::ParentLocalSlot(s) => {
@@ -717,8 +690,8 @@ impl Display for ComplexConstant {
 }
 
 impl ComplexConstant {
-    /// Encode the complex constant in the LuaJIT bytecode format and add the
-    /// result to the provided output buffer.
+    /// Encode the complex constant in the LuaJIT bytecode format and add the result to the provided
+    /// output buffer.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
         match self {
             ComplexConstant::Child => output_buffer.push(COMPLEX_CONST_CHILD_KIND),
@@ -749,8 +722,7 @@ impl ComplexConstant {
     }
 }
 
-/// This enumeration represents an element of a table constant in a prototype
-/// bytecode.
+/// This enumeration represents an element of a table constant in a prototype bytecode.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TableConstantElement {
     Nil,
@@ -768,8 +740,8 @@ impl Display for TableConstantElement {
 }
 
 impl TableConstantElement {
-    /// Encode the table constant in the LuaJIT bytecode format and add the
-    /// result to the provided output buffer.
+    /// Encode the table constant in the LuaJIT bytecode format and add the result to the provided
+    /// output buffer.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
         match self {
             TableConstantElement::Nil => output_buffer.push(TABLE_CONST_NIL_KIND),
@@ -790,8 +762,7 @@ impl TableConstantElement {
     }
 }
 
-/// This enumeration represents a numeric constant in a function prototype
-/// bytecode.
+/// This enumeration represents a numeric constant in a function prototype bytecode.
 #[derive(Debug, Clone, PartialEq)]
 pub enum NumericConstant {
     Integer(i32),
@@ -805,8 +776,8 @@ impl Display for NumericConstant {
 }
 
 impl NumericConstant {
-    /// Encode the numeric constant in the LuaJIT bytecode format and add the
-    /// result in the provided output buffer.
+    /// Encode the numeric constant in the LuaJIT bytecode format and add the result in the provided
+    /// output buffer.
     pub fn encode(&self, output_buffer: &mut Vec<u8>) {
         match self {
             NumericConstant::Integer(i) => write_uleb128(output_buffer, ((*i as u32) as u64) << 1),
@@ -824,18 +795,16 @@ impl NumericConstant {
 pub struct VariableData {
     pub name: String,
 
-    /// Instruction index (0-based) from which this variable becomes available
-    /// to read.
+    /// Instruction index (0-based) from which this variable becomes available to read.
     pub birth_instruction: usize,
 
-    /// Instruction index (0-based) from which this variable is not readable
-    /// anymore.
+    /// Instruction index (0-based) from which this variable is not readable anymore.
     pub death_instruction: usize,
 }
 
 impl VariableData {
-    /// Encode the variable data in the LuaJIT bytecode format and add the
-    /// result to the provided output buffer.
+    /// Encode the variable data in the LuaJIT bytecode format and add the result to the provided
+    /// output buffer.
     pub fn encode(
         &self,
         output_buffer: &mut Vec<u8>,
@@ -860,8 +829,8 @@ fn write_uleb128(output_buffer: &mut Vec<u8>, val: u64) {
     leb128::write::unsigned(output_buffer, val).unwrap();
 }
 
-/// Function to encode a string into the LuaJIT constant format and append the
-/// result to the provided output buffer.
+/// Function to encode a string into the LuaJIT constant format and append the result to the
+/// provided output buffer.
 fn encode_string_constant(s: &str, output_buffer: &mut Vec<u8>) {
     write_uleb128(output_buffer, (s.len() + COMPLEX_CONST_STR_KIND as usize) as u64);
     for b in s.bytes() {

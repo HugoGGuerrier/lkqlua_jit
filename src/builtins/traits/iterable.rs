@@ -1,10 +1,9 @@
 //! # LKQL "Iterable" trait
 //!
-//! This module defines the "Iterable" LKQL trait. This trait requires that
-//! implementing type define an `field@iterator` property that return an
-//! iterator value for the instance.
-//! Iterators are represented by functional values that are called to get the
-//! "next" element in the source iterable.
+//! This module defines the "Iterable" LKQL trait. This trait requires that implementing type define
+//! an `field@iterator` property that return an iterator value for the instance. Iterators are
+//! represented by functional values that are called to get the "next" element in the source
+//! iterable.
 
 use crate::{
     builtins::{
@@ -51,8 +50,7 @@ pub const TRAIT: BuiltinTrait = BuiltinTrait {
     ],
 };
 
-/// Define a list of parameters required by "any" and "all" methods that
-/// implementations may reuse.
+/// Define a list of parameters required by "any" and "all" methods that implementations may reuse.
 pub const ANY_AND_ALL_PARAMS: &[LkqlParam] = &[
     LkqlParam::new("self"),
     LkqlParam::with_type("predicate", TypeRef::Function),

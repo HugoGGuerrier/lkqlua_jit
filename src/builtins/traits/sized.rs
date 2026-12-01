@@ -1,8 +1,8 @@
 //! # LKQL "Sized" trait
 //!
-//! This module defines the "Sized" LKQL trait. This trait requires that
-//! implementing types define a `length` property that return the "size" of it.
-//! It also require overloading on the "__len" Lua meta-method.
+//! This module defines the "Sized" LKQL trait. This trait requires that implementing types define a
+//! `length` property that return the "size" of it. It also require overloading on the "__len" Lua
+//! meta-method.
 
 use crate::{
     builtins::traits::{BuiltinTrait, RequiredField},
@@ -15,6 +15,5 @@ pub const TRAIT: BuiltinTrait = BuiltinTrait {
     required_fields: &[RequiredField::Property("length")],
 };
 
-/// This represents the default "length" property that links directly to the
-/// `#` Lua operator.
+/// This represents the default "length" property that links directly to the `#` Lua operator.
 pub const DEFAULT_LENGTH: Function = Function::LuaFunction("function (self) return #self end");

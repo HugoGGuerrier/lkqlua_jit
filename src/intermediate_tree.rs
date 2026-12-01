@@ -1,10 +1,9 @@
 //! # Intermediate tree module
 //!
-//! This module contains all required types and functions to generate an
-//! abstract tree representing an intermediate step between parsing trees and
-//! their bytecode representations. Such a tree represents the semantics of a
-//! program in an arborescent way while being low enough to easily compile to
-//! LuaJIT bytecode.
+//! This module contains all required types and functions to generate an abstract tree representing
+//! an intermediate step between parsing trees and their bytecode representations. Such a tree
+//! represents the semantics of a program in an arborescent way while being low enough to easily
+//! compile to LuaJIT bytecode.
 
 use crate::{builtins::traits::BuiltinTrait, errors::ErrorTemplate, sources::SourceSection};
 use regex::Regex;
@@ -16,9 +15,9 @@ use std::{
 const INDENT_STR: &str = "|  ";
 const EMPTY_STR: &str = "[EMPTY]";
 
-/// This type represents an intermediate execution unit. This is a part of
-/// code that can be executed such as functions or modules. This type is used
-/// to map parsing structures to the [`crate::bytecode::Prototype`] concept.
+/// This type represents an intermediate execution unit. This is a part of code that can be executed
+/// such as functions or modules. This type is used to map parsing structures to the
+/// [`crate::bytecode::Prototype`] concept.
 pub struct ExecutionUnit {
     /// Source location that was used to create this function object.
     pub origin_location: SourceSection,
@@ -34,37 +33,33 @@ pub struct ExecutionUnit {
 }
 
 pub enum ExecutionUnitVariant {
-    /// This variant represents an LKQL module. This execution unit perform all
-    /// semantics of its elements and return a table associating each symbol of
-    /// the module to its value.
+    /// This variant represents an LKQL module. This execution unit perform all semantics of its
+    /// elements and return a table associating each symbol of the module to its value.
     Module {
-        /// All symbols declared in this module, those are used to fill the
-        /// result table and compute the frame size.
+        /// All symbols declared in this module, those are used to fill the result table and compute
+        /// the frame size.
         symbols: Vec<Identifier>,
 
         /// All elements of the module (declarations and expressions).
         elements: Vec<Node>,
     },
 
-    /// This variant represents a function callable by the user directly in the
-    /// language. This callable value implies some runtime checks and a
-    /// specific calling convention. See [`Node::compile_as_value`] for more
-    /// information.
+    /// This variant represents a function callable by the user directly in the language. This
+    /// callable value implies some runtime checks and a specific calling convention. See
+    /// [`Node::compile_as_value`] for more information.
     Function {
-        /// Function parameters, each one being optionally associated to a
-        /// default value.
+        /// Function parameters, each one being optionally associated to a default value.
         params: Vec<(Identifier, Option<Node>)>,
 
         /// The body of the function, representing its semantics.
         body: Node,
     },
 
-    /// This variant is like [`ExecutionUnitVariant::Function`] but without any
-    /// additional semantics than getting called and returning a result. It
-    /// doesn't perform any runtime checks.
+    /// This variant is like [`ExecutionUnitVariant::Function`] but without any additional semantics
+    /// than getting called and returning a result. It doesn't perform any runtime checks.
     RawCallable {
-        /// Parameters of the execution unit, there is no possibility to
-        /// provide default value for them.
+        /// Parameters of the execution unit, there is no possibility to provide default value for
+        /// them.
         params: Vec<Identifier>,
 
         /// The body of the callable, result of its execution.
@@ -159,9 +154,9 @@ impl ExecutionUnit {
     }
 }
 
-/// This structure represents a node of the intermediate tree. The structure of
-/// the tree is made to easily represents the program semantics while being
-/// convenient to analyze and compile to LuaJIT bytecode.
+/// This structure represents a node of the intermediate tree. The structure of the tree is made to
+/// easily represents the program semantics while being convenient to analyze and compile to LuaJIT
+/// bytecode.
 #[derive(Debug, Clone)]
 pub struct Node {
     pub origin_location: SourceSection,
@@ -266,9 +261,9 @@ pub enum NodeVariant {
     ReadChildUnit(u16),
 
     // --- Let expression
-    /// This node should be used to introduce an identified value in the tree.
-    /// The provided value is going to be evaluated once an may be referenced
-    /// elsewhere in the sub-tree with the [`Self::Read`] node variant.
+    /// This node should be used to introduce an identified value in the tree. The provided value is
+    /// going to be evaluated once an may be referenced elsewhere in the sub-tree with the
+    /// [`Self::Read`] node variant.
     Let {
         id: usize,
         value: Box<Node>,
@@ -312,8 +307,7 @@ impl Node {
         Self { origin_location, variant }
     }
 
-    /// Create a new node, with the same location as this one, with the
-    /// provided variant.
+    /// Create a new node, with the same location as this one, with the provided variant.
     pub fn related_node(&self, variant: NodeVariant) -> Self {
         Self::new(self.origin_location, variant)
     }
@@ -527,8 +521,7 @@ impl Node {
         pretty_print_node_helper(&pretty_node, indent_level)
     }
 
-    /// Internal util function used to ease the pretty print of a vector of
-    /// nodes.
+    /// Internal util function used to ease the pretty print of a vector of nodes.
     fn pretty_print_vec(nodes: &[Node], indent_level: usize) -> String {
         pretty_print_vec_helper(
             &nodes
@@ -540,8 +533,7 @@ impl Node {
         )
     }
 
-    /// Internal util function used to ease the pretty print of a vector of
-    /// labeled nodes.
+    /// Internal util function used to ease the pretty print of a vector of labeled nodes.
     fn pretty_print_labeled_vec(nodes: &[(Identifier, Node)], indent_level: usize) -> String {
         pretty_print_vec_helper(
             &nodes
@@ -665,8 +657,7 @@ impl MiscOperator {
     }
 }
 
-/// This structure represents a textual information in the intermediate tree,
-/// with additional data.
+/// This structure represents a textual information in the intermediate tree, with additional data.
 #[derive(Debug, Clone, Eq)]
 pub struct Identifier {
     pub origin_location: SourceSection,

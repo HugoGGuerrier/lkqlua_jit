@@ -1,8 +1,8 @@
 //! # Mapping stream implementation
 //!
-//! This module defines the "mapping" implementation of the "Stream" LKQL type.
-//! This implementation generates a new stream by processing another one,
-//! applying a mapping function on each of its elements.
+//! This module defines the "mapping" implementation of the "Stream" LKQL type. This implementation
+//! generates a new stream by processing another one, applying a mapping function on each of its
+//! elements.
 
 use crate::{
     builtins::types::{TypeField, TypeImplementation, stream::INTERNAL_NEXT_FIELD},
@@ -10,8 +10,7 @@ use crate::{
 };
 use const_format::formatcp;
 
-/// Name of the field where the source iterator providing values to map is
-/// stored.
+/// Name of the field where the source iterator providing values to map is stored.
 pub const SOURCE_ITERATOR_FIELD: &str = "field@source_iterator";
 
 /// Name of the field where the mapping function is stored.

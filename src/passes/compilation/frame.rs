@@ -1,7 +1,6 @@
 //! # Frame module
 //!
-//! This module contains all required entities to represents frames during the
-//! compilation process.
+//! This module contains all required entities to represents frames during the compilation process.
 
 use crate::{bytecode::extended_bytecode::Label, sources::SourceSection};
 use std::{
@@ -12,15 +11,14 @@ use std::{
     rc::Rc,
 };
 
-/// This type represents the concept of framing in the intermediate tree. This
-/// is where local variables and up-values lives.
+/// This type represents the concept of framing in the intermediate tree. This is where local
+/// variables and up-values lives.
 #[derive(Debug)]
 pub struct Frame {
     /// A reference to the frame that owns this one.
     pub parent_frame: Option<Rc<RefCell<Frame>>>,
 
-    /// Bindings in the current frame, each one being defined by its name and
-    /// related to its data.
+    /// Bindings in the current frame, each one being defined by its name and related to its data.
     pub bindings: HashMap<String, BindingData>,
 
     /// Variant part of the frame, containing additional information.
@@ -29,11 +27,11 @@ pub struct Frame {
 
 #[derive(Debug)]
 pub enum FrameVariant {
-    /// The case when the frame is a semantic one, it means that it corresponds
-    /// to a frame in the resulting bytecode.
+    /// The case when the frame is a semantic one, it means that it corresponds to a frame in the
+    /// resulting bytecode.
     Semantic {
-        /// Array representing all the slots in the current semantic frame,
-        /// an array element is set to `true` when it is currently used.
+        /// Array representing all the slots in the current semantic frame, an array element is set
+        /// to `true` when it is currently used.
         occupied_slots: Box<[bool; u8::MAX as usize]>,
 
         /// Maximum number of slots that are occupied simultaneously.
@@ -43,10 +41,9 @@ pub enum FrameVariant {
         up_values: HashMap<String, UpValueData>,
     },
 
-    /// The case when the frame is only existing in the intermediate
-    /// representation. It is not kept in the resulting bytecode and all slots
-    /// of this kind of frame are stored in the nearest parent frame that have
-    /// the [`FrameVariant::Semantic`] variant.
+    /// The case when the frame is only existing in the intermediate representation. It is not kept
+    /// in the resulting bytecode and all slots of this kind of frame are stored in the nearest
+    /// parent frame that have the [`FrameVariant::Semantic`] variant.
     Lexical,
 }
 
@@ -66,8 +63,8 @@ impl Frame {
         }
     }
 
-    /// Create a new empty lexical frame with the given parent frame (a lexical
-    /// frame can not exists without any parent).
+    /// Create a new empty lexical frame with the given parent frame (a lexical frame can not exists
+    /// without any parent).
     pub fn new_lexical(parent_frame: Rc<RefCell<Frame>>) -> Self {
         Self {
             parent_frame: Some(parent_frame),
@@ -78,8 +75,7 @@ impl Frame {
 
     // --- Locals
 
-    /// Get the data associated to the provided name in the current semantic
-    /// frame if any.
+    /// Get the data associated to the provided name in the current semantic frame if any.
     pub fn get_local(&self, name: &str) -> Option<BindingData> {
         match &self.variant {
             FrameVariant::Semantic { .. } => self.bindings.get(name).cloned(),
@@ -91,8 +87,8 @@ impl Frame {
         }
     }
 
-    /// Get the first local variable corresponding to the provided `name` that
-    /// is already initialized.
+    /// Get the first local variable corresponding to the provided `name` that is already
+    /// initialized.
     pub fn get_initialized_local(&self, name: &str) -> Option<BindingData> {
         match &self.variant {
             FrameVariant::Semantic { .. } => self.bindings.get(name).filter(|d| d.is_init).cloned(),
@@ -105,14 +101,13 @@ impl Frame {
         }
     }
 
-    /// Get whether the provided name is conflicting with a local in the
-    /// current frame, returning the associated data if so.
+    /// Get whether the provided name is conflicting with a local in the current frame, returning
+    /// the associated data if so.
     pub fn is_conflicting(&self, name: &str) -> Option<BindingData> {
         self.bindings.get(name).cloned()
     }
 
-    /// Add a new local value to this frame, updating the already registered
-    /// one if any.
+    /// Add a new local value to this frame, updating the already registered one if any.
     pub fn add_local(&mut self, name: &str, declaration_location: &SourceSection) {
         let local_slot = self.get_slot();
         self.bindings
@@ -126,9 +121,9 @@ impl Frame {
         binding.birth_label = birth_label;
     }
 
-    /// Release a local binding, removing it from frame locals and making its
-    /// associated slot as free. This function assumes that the provided `name`
-    /// is associated to a binding and return the latter.
+    /// Release a local binding, removing it from frame locals and making its associated slot as
+    /// free. This function assumes that the provided `name` is associated to a binding and return
+    /// the latter.
     pub fn release_local(&mut self, name: &str, death_label: Label) -> BindingData {
         let mut released_binding = self.bindings.remove(name).unwrap();
         released_binding.death_label = death_label;
@@ -138,24 +133,21 @@ impl Frame {
 
     // --- Up-values
 
-    /// Get the up-value associate to the provided name in the current semantic
-    /// frame if any.
+    /// Get the up-value associate to the provided name in the current semantic frame if any.
     pub fn get_up_value(&mut self, name: &str) -> Option<UpValueData> where {
         // If we are a lexical frame, we delegate the request to our parent
         if matches!(self.variant, FrameVariant::Lexical) {
             return self.parent_frame_mut().unwrap().get_up_value(name);
         }
 
-        // Now we know we are in a semantic frame, we start by looking in the
-        // frame up-values.
+        // Now we know we are in a semantic frame, we start by looking in the frame up-values
         if let FrameVariant::Semantic { up_values, .. } = &self.variant
             && let Some(up_value) = up_values.get(name)
         {
             return Some(up_value.clone());
         }
 
-        // If the up-value is not already in the frame ones, we try searching
-        // in the parent frame.
+        // If the up-value is not already in the frame ones, we try searching in the parent frame
         let new_up_value_index = self.next_up_value_index();
         let maybe_new_up_value = self.parent_frame_mut().and_then(|mut parent_frame| {
             // First look in the parent's locals
@@ -181,8 +173,8 @@ impl Frame {
             }
         });
 
-        // If we found a result in the parent frame we add it into the
-        // up-values map to cache the result.
+        // If we found a result in the parent frame we add it into the up-values map to cache the
+        // result.
         if let Some(new_up_value) = &maybe_new_up_value {
             match &mut self.variant {
                 FrameVariant::Semantic { up_values, .. } => {
@@ -217,9 +209,8 @@ impl Frame {
         }
     }
 
-    /// Update the frame information to close the slot associated to the
-    /// provided name. This function assumes that the binding is present in the
-    /// current frame.
+    /// Update the frame information to close the slot associated to the provided name. This
+    /// function assumes that the binding is present in the current frame.
     fn close_binding(&mut self, name: &str) {
         if let Some(binding) = self.bindings.get_mut(name) {
             binding.closing_kind =
@@ -236,8 +227,8 @@ impl Frame {
         self.reserve_contiguous_slots(1).first
     }
 
-    /// Get a range of contiguous available slots, reserving all of them. This
-    /// function panics if there are not enough available slots.
+    /// Get a range of contiguous available slots, reserving all of them. This function panics if
+    /// there are not enough available slots.
     pub fn reserve_contiguous_slots(&mut self, count: usize) -> SlotRange {
         self.get_slots(count, true)
     }
@@ -276,17 +267,16 @@ impl Frame {
         self.get_slots(1, false).first
     }
 
-    /// Get a contiguous range of `count` available slots, updating the frame
-    /// according to the function arguments.
-    /// The returned range's end is exclusive, meaning that it is not reserved
+    /// Get a contiguous range of `count` available slots, updating the frame according to the
+    /// function arguments. The returned range's end is exclusive, meaning that it is not reserved
     /// for use.
     fn get_slots(&mut self, count: usize, update_frame: bool) -> SlotRange {
         match &mut self.variant {
             FrameVariant::Semantic { occupied_slots: available_slots, maximum_size, .. } => {
                 let mut start_bound = 0;
                 for i in 0..available_slots.len() {
-                    // We know that `start_bound..(i-1)` slots are available,
-                    // we check if this is enough.
+                    // We know that `start_bound..(i-1)` slots are available, we check if this is
+                    // enough.
                     if i - start_bound == count {
                         if update_frame {
                             available_slots[start_bound..i].fill(true);
@@ -319,12 +309,10 @@ pub struct BindingData {
     /// The frame slot that is bound to.
     pub slot: u8,
 
-    /// A label corresponding to the instruction from which this binding is
-    /// available.
+    /// A label corresponding to the instruction from which this binding is available.
     pub birth_label: Label,
 
-    /// A label corresponding to the instruction from which this binding isn't
-    /// available anymore.
+    /// A label corresponding to the instruction from which this binding isn't available anymore.
     pub death_label: Label,
 
     /// Whether the slot has been initialized yet.
@@ -347,8 +335,7 @@ impl BindingData {
     }
 }
 
-/// This type represents ways a binding may be closed (marked as accessible for
-/// children frames).
+/// This type represents ways a binding may be closed (marked as accessible for children frames).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClosingKind {
     /// The binding is not closed at all.
@@ -364,15 +351,13 @@ pub enum ClosingKind {
 /// This type holds information about an up-value in a frame.
 #[derive(Debug, Clone)]
 pub struct UpValueData {
-    /// Location of the declaration of the value ultimately targeted by this
-    /// up-value.
+    /// Location of the declaration of the value ultimately targeted by this up-value.
     pub declaration_location: SourceSection,
 
     /// Index of the up-value in the current frame.
     pub index: u8,
 
-    /// Whether the up-value is statically proved as initialized and can be
-    /// safely read.
+    /// Whether the up-value is statically proved as initialized and can be safely read.
     pub is_safe: bool,
 
     /// What is the up-value targeting.
@@ -414,8 +399,7 @@ impl SlotRange {
         Self { first, last }
     }
 
-    /// Get a standard range from this slot range to iterate over all slots in
-    /// the range.
+    /// Get a standard range from this slot range to iterate over all slots in the range.
     fn as_range(&self) -> Range<u8> {
         self.first..self.last + 1
     }

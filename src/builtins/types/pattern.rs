@@ -1,7 +1,7 @@
 //! # LKQL "Pattern" type
 //!
-//! This module defines the LKQL "Pattern" type. This type represents
-//! compiled regular expression and can be used as such.
+//! This module defines the LKQL "Pattern" type. This type represents compiled regular expression
+//! and can be used as such.
 
 use crate::{
     builtins::{

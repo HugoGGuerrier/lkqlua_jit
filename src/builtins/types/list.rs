@@ -62,8 +62,7 @@ pub const IMPLEMENTATION: TypeImplementation = TypeImplementation {
     registering_function: None,
 };
 
-/// Lua source that represents the "field@iterator" property on the "List"
-/// type.
+/// Lua source that represents the "field@iterator" property on the "List" type.
 const ITERATOR: Function = Function::LuaFunction(
     "function (self)
         local size = #self

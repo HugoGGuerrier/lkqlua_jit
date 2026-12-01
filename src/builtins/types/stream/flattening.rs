@@ -1,8 +1,8 @@
 //! # Flattening stream implementation
 //!
-//! This module defines the "flattening" implementation of the "Stream" LKQL
-//! type. This implementation generates a new stream by processing another one,
-//! concatenating each elements of it to other ones.
+//! This module defines the "flattening" implementation of the "Stream" LKQL type. This
+//! implementation generates a new stream by processing another one, concatenating each elements of
+//! it to other ones.
 
 use crate::{
     builtins::{
@@ -13,8 +13,7 @@ use crate::{
 };
 use const_format::formatcp;
 
-/// Name of the field where the source iterator providing values to flatten is
-/// stored.
+/// Name of the field where the source iterator providing values to flatten is stored.
 pub const SOURCE_ITERATOR_FIELD: &str = "field@source_iterator";
 
 /// Name of the field where the current inner iterator is stored.

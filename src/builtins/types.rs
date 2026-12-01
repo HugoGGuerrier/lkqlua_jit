@@ -1,7 +1,6 @@
 //! # Built-in types
 //!
-//! This module contains all LKQL built-in types and their associated working
-//! values.
+//! This module contains all LKQL built-in types and their associated working values.
 
 use crate::{
     builtins::{functions::lkql_img, traits::BuiltinTrait},
@@ -25,20 +24,19 @@ pub mod stream;
 pub mod tuple;
 pub mod unit;
 
-/// Prefix to add to a type name in order to obtain the name of the global
-/// variable containing the metatable of the type.
+/// Prefix to add to a type name in order to obtain the name of the global variable containing the
+/// metatable of the type.
 pub const TYPE_FIELD_PREFIX: &str = "type@";
 
 /// Pseudo-field to use to get the name of the type of a value.
 pub const TYPE_NAME_FIELD: &str = "field@type_name";
 
-/// Pseudo-field where the tags table of the value is stored. This table maps
-/// type tags to boolean values, expressing whether the value is an instance of
-/// the corresponding tag.
+/// Pseudo-field where the tags table of the value is stored. This table maps type tags to boolean
+/// values, expressing whether the value is an instance of the corresponding tag.
 pub const TYPE_TAGS_FIELD: &str = "field@type_tags";
 
-/// This type represents a built-in type repository containing a collection of
-/// built-in types that are going to be available at runtime.
+/// This type represents a built-in type repository containing a collection of built-in types that
+/// are going to be available at runtime.
 #[derive(Debug)]
 pub struct BuiltinTypeRepo {
     pub registered_types: Vec<&'static BuiltinType>,
@@ -82,14 +80,14 @@ impl BuiltinType {
         }
     }
 
-    /// Create a full field name for the provided `name` in this type, with
-    /// the format "<type_name>::<name>"
+    /// Create a full field name for the provided `name` in this type, with the format
+    /// "<type_name>::<name>"
     pub fn make_field_name(&self, name: &str) -> String {
         make_type_field_full_name(self.display_name(), name)
     }
 
-    /// Place all Lua values required to support this type at run-time in the
-    /// provided Lua execution context.
+    /// Place all Lua values required to support this type at run-time in the provided Lua execution
+    /// context.
     pub fn place_in_lua_context(&self, l: LuaState) {
         let top = get_top(l);
         match &self.implementation_variant {
@@ -106,8 +104,7 @@ impl BuiltinType {
                 // Then place all overloads in the meta-table
                 implementation.push_overloads(l);
 
-                // Finally register the type implementation in the Lua
-                // execution context.
+                // Finally register the type implementation in the Lua execution context
                 let reg_fun = implementation
                     .registering_function
                     .unwrap_or(register_metatable_in_globals);
@@ -153,8 +150,8 @@ impl BuiltinType {
     ///   * A table that is going to contain all fields of the type
     ///   * A table that is going to contain all properties of the type
     ///
-    /// This function pre-fill some of those table with already known values,
-    /// but main content is going to be [`TypeImplementation`] specific.
+    /// This function pre-fill some of those table with already known values, but main content is
+    /// going to be [`TypeImplementation`] specific.
     fn prepare_field_tables(&self, l: LuaState) {
         // Create the value fields table
         push_table(l, 0, 3);
@@ -180,9 +177,9 @@ impl BuiltinType {
     }
 }
 
-/// This type represents the way a built-in type is implemented.
-/// An LKQL type may be either mono or polymorphic. This means that a type can
-/// have multiple implementations, while staying the same type to the user.
+/// This type represents the way a built-in type is implemented. An LKQL type may be either mono or
+/// polymorphic. This means that a type can have multiple implementations, while staying the same
+/// type to the user.
 #[derive(Debug)]
 pub enum TypeImplementationKind {
     Monomorphic {
@@ -190,10 +187,9 @@ pub enum TypeImplementationKind {
     },
 
     Polymorphic {
-        /// Base implementation containing the common behaviors of the type.
-        /// This may be overridden by type specializations.
-        /// The name defined in this implementation is used to display the type
-        /// to the users.
+        /// Base implementation containing the common behaviors of the type. This may be overridden
+        /// by type specializations. The name defined in this implementation is used to display the
+        /// type to the users.
         base_implementation: TypeImplementation,
 
         /// An array of all type specializations (implementations).
@@ -216,10 +212,9 @@ impl TypeImplementationKind {
     }
 }
 
-/// This type represents an implementation of a built-in type that accepts
-/// multiple implementations.
-/// All behaviors defined in this type are going to override ones defined in
-/// the associated [`BuiltinType`] instance.
+/// This type represents an implementation of a built-in type that accepts multiple implementations.
+/// All behaviors defined in this type are going to override ones defined in the associated
+/// [`BuiltinType`] instance.
 #[derive(Debug)]
 pub struct TypeImplementation {
     /// Specific name of the implementation.
@@ -231,33 +226,29 @@ pub struct TypeImplementation {
     /// List of built-in behaviors to overload for this implementation.
     pub overloads: &'static [(OverloadTarget, Function)],
 
-    /// Specific indexing meta-method for this implementation. If [`None`], the
-    /// [`GENERIC_INDEX`] is going to be used.
+    /// Specific indexing meta-method for this implementation. If [`None`], the [`GENERIC_INDEX`] is
+    /// going to be used.
     pub index_method: Option<Function>,
 
-    /// Function used to store the implementation Lua representation in a given
-    /// Lua execution context.
-    /// If [`None`], the [`register_metatable_in_globals`] function is going to
-    /// be used.
+    /// Function used to store the implementation Lua representation in a given Lua execution
+    /// context. If [`None`], the [`register_metatable_in_globals`] function is going to be used.
     pub registering_function: Option<MetatableRegisteringFunction>,
 }
 
 impl TypeImplementation {
-    /// Get the name of the Lua global variable where this implementation is
-    /// stored.
+    /// Get the name of the Lua global variable where this implementation is stored.
     pub fn global_field_name(&self) -> String {
         format!("{TYPE_FIELD_PREFIX}{}", self.name)
     }
 
-    /// Create a full field name for the provided `name` in this type, with
-    /// the format "<type_implementation_name>::<name>"
+    /// Create a full field name for the provided `name` in this type, with the format
+    /// "<type_implementation_name>::<name>"
     fn make_field_name(&self, name: &str) -> String {
         make_type_field_full_name(self.name, name)
     }
 
-    /// Fill tables containing fields of this type implementation. This
-    /// function assumes that there are at least 2 tables on the top of the
-    /// stack, in this order (from bottom to top):
+    /// Fill tables containing fields of this type implementation. This function assumes that there
+    /// are at least 2 tables on the top of the stack, in this order (from bottom to top):
     ///   * The one that contains value fields
     ///   * The one that contains properties
     fn fill_field_tables(&self, l: LuaState) {
@@ -282,8 +273,8 @@ impl TypeImplementation {
         });
     }
 
-    /// Push a function on the stack to be used as the `__index` meta-method
-    /// for this type implementation.
+    /// Push a function on the stack to be used as the `__index` meta-method for this type
+    /// implementation.
     fn create_index_method(&self, l: LuaState) {
         self.index_method
             .as_ref()
@@ -291,8 +282,8 @@ impl TypeImplementation {
             .push_on_stack(l, &self.make_field_name("__index"), 2);
     }
 
-    /// Push all overloads meta-methods of this type implementation in the
-    /// table at the top of the Lua stack.
+    /// Push all overloads meta-methods of this type implementation in the table at the top of the
+    /// Lua stack.
     fn push_overloads(&self, l: LuaState) {
         for (target, function) in self.overloads {
             function.push_on_stack(l, &self.make_field_name(target.metamethod_name()), 0);
@@ -307,13 +298,13 @@ pub enum TypeField {
     /// When the field is a simple value.
     Value(RuntimeValue),
 
-    /// When the field is a property, that is a function value that is
-    /// implicitly called when accessed.
+    /// When the field is a property, that is a function value that is implicitly called when
+    /// accessed.
     Property(Function),
 }
 
-/// This type offers a way to reference a built-in type without having access
-/// to its [`BuiltinType`] value. It is useful to avoid dependency cycles.
+/// This type offers a way to reference a built-in type without having access to its [`BuiltinType`]
+/// value. It is useful to avoid dependency cycles.
 #[derive(Debug, Clone)]
 pub enum TypeRef {
     Unit,
@@ -387,9 +378,8 @@ impl OverloadTarget {
     }
 }
 
-/// This type represents a function that register a type implementation
-/// meta-table in the provided Lua execution context.
-/// This function should assume that the type meta-table is currently on the
+/// This type represents a function that register a type implementation meta-table in the provided
+/// Lua execution context. This function should assume that the type meta-table is currently on the
 /// top of the stack.
 pub type MetatableRegisteringFunction = fn(LuaState, &TypeImplementation);
 
@@ -419,16 +409,14 @@ pub extern "C" fn img_property(l: LuaState) -> c_int {
     lkql_img(l)
 }
 
-/// This is the generic meta-table registering function, it places the
-/// meta-table on the top of the stack in a global field named from the type
-/// precise name (the type name in case of a single implementation type, the
-/// name of the implementation otherwise).
+/// This is the generic meta-table registering function, it places the meta-table on the top of the
+/// stack in a global field named from the type precise name (the type name in case of a single
+/// implementation type, the name of the implementation otherwise).
 pub fn register_metatable_in_globals(l: LuaState, type_implementation: &TypeImplementation) {
     set_global(l, &type_implementation.global_field_name());
 }
 
-/// Internal helper to create a full field name in the formatting
-/// `<type_name>::<field_name>`.
+/// Internal helper to create a full field name in the formatting `<type_name>::<field_name>`.
 fn make_type_field_full_name(type_name: &str, field_name: &str) -> String {
     format!("{type_name}::{field_name}")
 }

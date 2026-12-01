@@ -1,7 +1,6 @@
 //! # Built-in utils
 //!
-//! This module contains all utils used by built-in values to interact with
-//! runtime values.
+//! This module contains all utils used by built-in values to interact with runtime values.
 
 use crate::{
     builtins::types::{self, BuiltinType, TYPE_NAME_FIELD, TYPE_TAGS_FIELD},
@@ -17,12 +16,10 @@ use crate::{
 
 // ----- Parameter reading functions -----
 
-/// Given a Lua state, get the value of the parameter designated by the
-/// provided index and the provided name as a boolean value.
-/// This function checks the parameter type, raising an error if it isn't the
-/// `bool` one.
-/// If this parameter hasn't any value, this function returns the default value
-/// if any, otherwise it raises an error using the [`raise_error`] function.
+/// Given a Lua state, get the value of the parameter designated by the provided index and the
+/// provided name as a boolean value. This function checks the parameter type, raising an error if
+/// it isn't the `bool` one. If this parameter hasn't any value, this function returns the default
+/// value if any, otherwise it raises an error using the [`raise_error`] function.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
 pub extern "C" fn get_bool_param(
@@ -44,12 +41,10 @@ pub extern "C" fn get_bool_param(
     }
 }
 
-/// Given a Lua state, get the value of the parameter designated by the
-/// provided index and the provided name as an integer value.
-/// This function checks the parameter type, raising an error if it isn't the
-/// `int` one.
-/// If this parameter hasn't any value, this function returns the default value
-/// if any, otherwise it raises an error using the [`raise_error`] function.
+/// Given a Lua state, get the value of the parameter designated by the provided index and the
+/// provided name as an integer value. This function checks the parameter type, raising an error if
+/// it isn't the `int` one. If this parameter hasn't any value, this function returns the default
+/// value if any, otherwise it raises an error using the [`raise_error`] function.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
 pub extern "C" fn get_int_param(
@@ -71,11 +66,9 @@ pub extern "C" fn get_int_param(
     }
 }
 
-/// Given a Lua state, get the value of the parameter designated by the
-/// provided index and the provided name as a string value.
-/// This function checks the parameter type, raising an error if it isn't the
-/// `str` one.
-/// If this parameter hasn't any value, this function returns the default value
+/// Given a Lua state, get the value of the parameter designated by the provided index and the
+/// provided name as a string value. This function checks the parameter type, raising an error if it
+/// isn't the `str` one. If this parameter hasn't any value, this function returns the default value
 /// if any, otherwise it raises an error using the [`raise_error`] function.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
@@ -98,9 +91,9 @@ pub extern "C" fn get_string_param(
     }
 }
 
-/// Given a Lua state, get the value of the parameter designated by the
-/// provided index and the provided name. If this parameter hasn't any value,
-/// this function raises an error using the [`raise_error`] function.
+/// Given a Lua state, get the value of the parameter designated by the provided index and the
+/// provided name. If this parameter hasn't any value, this function raises an error using the
+/// [`raise_error`] function.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
 pub extern "C" fn get_param(l: LuaState, param_count: i32, index: i32, name: &str) -> i32 {
@@ -113,11 +106,9 @@ pub extern "C" fn get_param(l: LuaState, param_count: i32, index: i32, name: &st
     }
 }
 
-/// Get the index pointing to the value of the parameter at the given `index`
-/// (1-based) with the provided `name`.
-/// This function also performs checks to ensure the parameter has exactly one
-/// value, on the contrary, this function returns an [`Err`] with an error
-/// instance.
+/// Get the index pointing to the value of the parameter at the given `index` (1-based) with the
+/// provided `name`. This function also performs checks to ensure the parameter has exactly one
+/// value, on the contrary, this function returns an [`Err`] with an error instance.
 fn get_param_safe(
     l: LuaState,
     param_count: i32,
@@ -155,9 +146,8 @@ fn get_param_safe(
     }
 }
 
-/// This function ensure the parameter at the provided `index` with the given
-/// `name` is of the correct type. If types don't match, this function raise
-/// an error.
+/// This function ensure the parameter at the provided `index` with the given `name` is of the
+/// correct type. If types don't match, this function raise an error.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
 extern "C" fn check_param_type(
@@ -183,8 +173,8 @@ extern "C" fn check_param_type(
     }
 }
 
-/// Util function to emit an error about an invalid parameter value if the
-/// provided predicate is not `true`.
+/// Util function to emit an error about an invalid parameter value if the provided predicate is not
+/// `true`.
 #[unsafe(no_mangle)]
 #[allow(improper_ctypes_definitions)]
 pub extern "C" fn verify_param(

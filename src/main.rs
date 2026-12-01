@@ -74,8 +74,7 @@ fn get_styles() -> Styles {
         )
 }
 
-/// Validator used to make sure a provided file argument is actually an
-/// existing file.
+/// Validator used to make sure a provided file argument is actually an existing file.
 fn check_is_file(s: &str) -> Result<PathBuf, String> {
     let maybe_res = PathBuf::from(s).canonicalize();
     if let Ok(res) = maybe_res
@@ -146,13 +145,11 @@ fn main() {
         println!();
         header("Profiling result");
 
-        // Create a list of sources with profiling data and sort them by
-        // samples count.
+        // Create a list of sources with profiling data and sort them by samples count
         let mut profiled_sources = ctx.profiling_data.source_data.iter().collect::<Vec<_>>();
         profiled_sources.sort_by_key(|(_, d)| d.total_sample_count);
 
-        // For each source display its part of the total time and all functions
-        // in it.
+        // For each source display its part of the total time and all functions in it
         for (source_name, source_data) in profiled_sources.into_iter().rev() {
             println!();
             println!(
@@ -160,8 +157,7 @@ fn main() {
                 percentage(source_data.total_sample_count, ctx.profiling_data.total_sample_count)
             );
 
-            // Now get all function profiled in the source and sort them by
-            // samples count.
+            // Now get all function profiled in the source and sort them by samples count
             let mut profiled_functions = source_data.function_data.iter().collect::<Vec<_>>();
             profiled_functions.sort_by_key(|(_, d)| d.total_sample_count);
 
@@ -172,8 +168,7 @@ fn main() {
                     percentage(function_data.total_sample_count, source_data.total_sample_count)
                 );
 
-                // Then, get all lines that have profiling data and sort them
-                // by samples count.
+                // Then, get all lines that have profiling data and sort them by samples count
                 let mut profiled_lines = function_data.line_counters.iter().collect::<Vec<_>>();
                 profiled_lines.sort_by_key(|(_, d)| *d);
 
@@ -213,8 +208,8 @@ fn display_timings(source_name: &str, timings: &Timings) {
     println!("  execution:   {}", format_duration(&timings.execution));
 }
 
-/// Util function to get the percentage that `portion` represents of the
-/// `total` as a rounded integer.
+/// Util function to get the percentage that `portion` represents of the `total` as a rounded
+/// integer.
 fn percentage(portion: u128, total: u128) -> u8 {
     ((portion * 100) as f64 / total as f64).round() as u8
 }

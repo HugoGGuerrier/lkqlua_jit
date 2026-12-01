@@ -1,7 +1,7 @@
 //! # Lua Rust API
 //!
-//! This module maps the Lua C API to Rust entry points, using it you can
-//! create and manipulate Lua context.
+//! This module maps the Lua C API to Rust entry points, using it you can create and manipulate Lua
+//! context.
 
 use std::{
     any::Any,
@@ -54,8 +54,7 @@ pub enum LuaType {
     Thread = 8,
 }
 
-/// Maps the `Lua_Debug` C type, It contains debugging information about an
-/// execution frame.
+/// Maps the `Lua_Debug` C type, It contains debugging information about an execution frame.
 #[repr(C)]
 #[derive(Debug)]
 pub struct LuaDebug {
@@ -107,8 +106,8 @@ pub(crate) fn open_lua_libs(l: LuaState) {
     unsafe { luaL_openlibs(l) }
 }
 
-/// Load the given buffer to the Lua stack as a callable value, returning
-/// whether the function succeeded.
+/// Load the given buffer to the Lua stack as a callable value, returning whether the function
+/// succeeded.
 pub(crate) fn load_buffer(l: LuaState, buffer: &[u8], buffer_name: &str) -> bool {
     unsafe {
         let ext_buffer = buffer.as_ptr() as *const c_char;
@@ -117,8 +116,8 @@ pub(crate) fn load_buffer(l: LuaState, buffer: &[u8], buffer_name: &str) -> bool
     }
 }
 
-/// Load the Lua source code in `source` in the current state, returning
-/// whether the parsing succeeded.
+/// Load the Lua source code in `source` in the current state, returning whether the parsing
+/// succeeded.
 pub(crate) fn load_lua_code(l: LuaState, source: &str, source_name: &str) -> bool {
     unsafe {
         let ext_source = CString::from_str(source).unwrap();
@@ -127,8 +126,7 @@ pub(crate) fn load_lua_code(l: LuaState, source: &str, source_name: &str) -> boo
     }
 }
 
-/// Load the provided file as a Lua source and return whether the operation
-/// succeeded.
+/// Load the provided file as a Lua source and return whether the operation succeeded.
 pub(crate) fn load_lua_file(l: LuaState, file: &Path) -> bool {
     unsafe {
         let ext_filename = CString::from_str(file.to_str().unwrap()).unwrap();
@@ -146,26 +144,26 @@ pub(crate) fn is_nil(l: LuaState, index: i32) -> bool {
     get_type(l, index) == LuaType::Nil
 }
 
-/// Get the length of the object of the provided index. The result is the same
-/// as the one obtained through the `#` Lua operator.
+/// Get the length of the object of the provided index. The result is the same as the one obtained
+/// through the `#` Lua operator.
 pub(crate) fn get_length(l: LuaState, index: i32) -> usize {
     unsafe { lua_objlen(l, index) }
 }
 
-/// Get the value at the provided index as a boolean, implicitly converting
-/// all values that aren't of the boolean type to one.
+/// Get the value at the provided index as a boolean, implicitly converting all values that aren't
+/// of the boolean type to one.
 pub(crate) fn get_boolean(l: LuaState, index: i32) -> bool {
     unsafe { lua_toboolean(l, index) != 0 }
 }
 
-/// Get the value at the provided `index` as an integer, implicitly converting
-/// it. If the value is not convertible the behavior is not specified.
+/// Get the value at the provided `index` as an integer, implicitly converting it. If the value is
+/// not convertible the behavior is not specified.
 pub(crate) fn get_integer(l: LuaState, index: i32) -> isize {
     unsafe { lua_tointeger(l, index) }
 }
 
-/// Try to get the value at the provided index as a string and return it. If
-/// this is not possible, the result is [`None`].
+/// Try to get the value at the provided index as a string and return it. If this is not possible,
+/// the result is [`None`].
 pub(crate) fn get_string(l: LuaState, index: i32) -> Option<&'static str> {
     unsafe {
         let ext_res = lua_tolstring(l, index, ptr::null_mut());
@@ -177,8 +175,8 @@ pub(crate) fn get_string(l: LuaState, index: i32) -> Option<&'static str> {
     }
 }
 
-/// Try to get user data on the stack at the provided `index`, if this is not
-/// possible, return [`None`].
+/// Try to get user data on the stack at the provided `index`, if this is not possible, return
+/// [`None`].
 pub(crate) fn get_user_data<'a, T: Any>(l: LuaState, index: i32) -> Option<&'a mut T> {
     unsafe {
         let c_data = lua_topointer(l, index);
@@ -214,9 +212,8 @@ pub(crate) fn push_string(l: LuaState, s: &str) {
     }
 }
 
-/// Create a new table value and push it on the top of the stack. You can
-/// provide initial size for the table array and hash parts to avoid later
-/// memory allocation.
+/// Create a new table value and push it on the top of the stack. You can provide initial size for
+/// the table array and hash parts to avoid later memory allocation.
 pub(crate) fn push_table(l: LuaState, array_part_size: i32, hash_part_size: i32) {
     unsafe { lua_createtable(l, array_part_size, hash_part_size) }
 }
@@ -231,9 +228,9 @@ pub(crate) fn push_c_function(l: LuaState, function: LuaCFunction) {
     unsafe { lua_pushcclosure(l, function, 0) }
 }
 
-/// Push a new C function value to the top of the Lua stack. Additionally, this
-/// function pops `up_value_count` values from the stack and store them in the
-/// newly created function value, making them up-values.
+/// Push a new C function value to the top of the Lua stack. Additionally, this function pops
+/// `up_value_count` values from the stack and store them in the newly created function value,
+/// making them up-values.
 pub(crate) fn push_c_closure(l: LuaState, function: LuaCFunction, up_value_count: u8) {
     unsafe { lua_pushcclosure(l, function, up_value_count as c_int) }
 }
@@ -243,8 +240,8 @@ pub(crate) fn copy_value(l: LuaState, index: i32) {
     unsafe { lua_pushvalue(l, index) }
 }
 
-/// Get the global value that has the provided `name` and push it on the top of
-/// the stack. If this value doesn't exists, the `nil` value is pushed instead.
+/// Get the global value that has the provided `name` and push it on the top of the stack. If this
+/// value doesn't exists, the `nil` value is pushed instead.
 pub(crate) fn get_global(l: LuaState, name: &str) {
     unsafe {
         let c_name = CString::from_str(name).unwrap();
@@ -252,8 +249,8 @@ pub(crate) fn get_global(l: LuaState, name: &str) {
     }
 }
 
-/// Pop the value at the top of the stack and place it in the field of the
-/// provided `name` in the global table.
+/// Pop the value at the top of the stack and place it in the field of the provided `name` in the
+/// global table.
 pub(crate) fn set_global(l: LuaState, name: &str) {
     unsafe {
         let c_name = CString::from_str(name).unwrap();
@@ -261,29 +258,28 @@ pub(crate) fn set_global(l: LuaState, name: &str) {
     }
 }
 
-/// Get the meta-table of the value at the provided `index` and push it on the
-/// top of the stack. If the index is invalid or the value hasn't any
-/// meta-table, this function returns `false` and doesn't push anything.
+/// Get the meta-table of the value at the provided `index` and push it on the top of the stack. If
+/// the index is invalid or the value hasn't any meta-table, this function returns `false` and
+/// doesn't push anything.
 pub(crate) fn get_metatable(l: LuaState, index: i32) -> bool {
     unsafe { lua_getmetatable(l, index) != 0 }
 }
 
-/// Pop the table at the top of the stack and set it as meta-table of the
-/// value at the provided `index`. This function returns whether the operation
-/// was a success.
+/// Pop the table at the top of the stack and set it as meta-table of the value at the provided
+/// `index`. This function returns whether the operation was a success.
 pub(crate) fn set_metatable(l: LuaState, index: i32) -> bool {
     unsafe { lua_setmetatable(l, index) != 0 }
 }
 
-/// Pop the value at the top of the stack and get the next key from it in the
-/// table at the provided `index`. Return whether there is a next value, if
-/// true the next key, then its value are pushed on the stack.
+/// Pop the value at the top of the stack and get the next key from it in the table at the provided
+/// `index`. Return whether there is a next value, if true the next key, then its value are pushed
+/// on the stack.
 pub(crate) fn next(l: LuaState, index: i32) -> bool {
     unsafe { lua_next(l, index) != 0 }
 }
 
-/// Get the field of the provided `name` in the table at the provided `index`
-/// and place it on the top of the stack.
+/// Get the field of the provided `name` in the table at the provided `index` and place it on the
+/// top of the stack.
 pub(crate) fn get_field(l: LuaState, index: i32, name: &str) {
     unsafe {
         let c_name = CString::from_str(name).unwrap();
@@ -291,14 +287,14 @@ pub(crate) fn get_field(l: LuaState, index: i32, name: &str) {
     }
 }
 
-/// Given a table value at the provided index, get the element at the provided
-/// given index in it and place it on the top of the stack.
+/// Given a table value at the provided index, get the element at the provided given index in it and
+/// place it on the top of the stack.
 pub(crate) fn get_index(l: LuaState, index: i32, inner_index: i32) {
     unsafe { lua_rawgeti(l, index, inner_index) }
 }
 
-/// Pop the value on the top of the stack and place it in the field of the
-/// provided `name` in the table at the provided `index`.
+/// Pop the value on the top of the stack and place it in the field of the provided `name` in the
+/// table at the provided `index`.
 pub(crate) fn set_field(l: LuaState, index: i32, name: &str) {
     unsafe {
         let c_name = CString::from_str(name).unwrap();
@@ -306,20 +302,19 @@ pub(crate) fn set_field(l: LuaState, index: i32, name: &str) {
     }
 }
 
-/// Pop the value on the top of the stack and place it at the provided
-/// `inner_index` in the table at the provided `index`.
+/// Pop the value on the top of the stack and place it at the provided `inner_index` in the table at
+/// the provided `index`.
 pub(crate) fn set_index(l: LuaState, index: i32, inner_index: i32) {
     unsafe { lua_rawseti(l, index, inner_index) }
 }
 
-/// Get the index of the top of the stack. Since the stack is 1-indexed, this
-/// function also returns the number of values in the stack.
+/// Get the index of the top of the stack. Since the stack is 1-indexed, this function also returns
+/// the number of values in the stack.
 pub(crate) fn get_top(l: LuaState) -> i32 {
     unsafe { lua_gettop(l) }
 }
 
-/// Set the top of the lua stack, removing all values that are higher than the
-/// new top index.
+/// Set the top of the lua stack, removing all values that are higher than the new top index.
 pub(crate) fn set_top(l: LuaState, index: i32) {
     unsafe { lua_settop(l, index) }
 }
@@ -329,8 +324,8 @@ pub(crate) fn pop(l: LuaState, count: i32) {
     set_top(l, -count - 1);
 }
 
-/// Move the value at the top of the stack to the provided index, shifting all
-/// values at this index and above upward.
+/// Move the value at the top of the stack to the provided index, shifting all values at this index
+/// and above upward.
 pub(crate) fn move_top_value(l: LuaState, index: i32) {
     unsafe { lua_insert(l, index) }
 }
@@ -340,28 +335,25 @@ pub(crate) fn remove_value(l: LuaState, index: i32) {
     unsafe { lua_remove(l, index) }
 }
 
-/// Considering the stack is filled with `arg_count` arguments with a callable
-/// value on top of it: pops all of those and call the executable value with
-/// all arguments.
+/// Considering the stack is filled with `arg_count` arguments with a callable value on top of it:
+/// pops all of those and call the executable value with all arguments.
 ///
-/// Places the specified number of results on the top of the stack, if [`None`]
-/// is provided this function all results.
+/// Places the specified number of results on the top of the stack, if [`None`] is provided this
+/// function all results.
 ///
-/// This function propagate any error raised during the execution of the
-/// callable value.
+/// This function propagate any error raised during the execution of the callable value.
 pub(crate) fn call(l: LuaState, arg_count: i32, res_count: Option<i32>) {
     unsafe { lua_call(l, arg_count, res_count.unwrap_or(MULTRET)) }
 }
 
-/// Considering the stack is filled with `arg_count` arguments with a callable
-/// value on top of it: pops all of those and call the executable value with
-/// all arguments.
+/// Considering the stack is filled with `arg_count` arguments with a callable value on top of it:
+/// pops all of those and call the executable value with all arguments.
 ///
-/// Places the specified number of results on the top of the stack, if [`None`]
-/// is provided this function all results.
+/// Places the specified number of results on the top of the stack, if [`None`] is provided this
+/// function all results.
 ///
-/// This function returns an [`Err`] containing the error message if an error
-/// has been raised during the execution of the callable value.
+/// This function returns an [`Err`] containing the error message if an error has been raised during
+/// the execution of the callable value.
 pub(crate) fn safe_call(
     l: LuaState,
     arg_count: i32,
@@ -380,8 +372,8 @@ pub(crate) fn safe_call(
 
 /// Call the requested `meta_method` on the object at the given `index`.
 ///
-/// This function returns whether the call succeeded, and if so, the result
-/// of the call is push on the top of the stack.
+/// This function returns whether the call succeeded, and if so, the result of the call is push on
+/// the top of the stack.
 pub(crate) fn call_meta(l: LuaState, index: i32, meta_method: &str) -> bool {
     let ext_meta_method = CString::from_str(meta_method).unwrap();
     unsafe { luaL_callmeta(l, index, ext_meta_method.as_ptr()) == 1 }
@@ -415,9 +407,8 @@ pub(crate) fn stop_profiler(l: LuaState) {
     unsafe { luaJIT_profile_stop(l) }
 }
 
-/// Get debug information about the frame at the specified `level`. This
-/// function returns [`None`] if the specified level is higher that the current
-/// stack depth.
+/// Get debug information about the frame at the specified `level`. This function returns [`None`]
+/// if the specified level is higher that the current stack depth.
 pub(crate) fn debug_frame(l: LuaState, level: i32) -> Option<LuaDebug> {
     unsafe {
         let mut maybe_res = LuaDebug::new();
@@ -425,8 +416,7 @@ pub(crate) fn debug_frame(l: LuaState, level: i32) -> Option<LuaDebug> {
     }
 }
 
-/// Fill the provided debug data structure with required information in the
-/// `what` parameter.
+/// Fill the provided debug data structure with required information in the `what` parameter.
 ///
 /// See the documentation of the `lua_getinfo` C function for more information.
 pub(crate) fn debug_info(l: LuaState, frame: &mut LuaDebug, what: &str) -> bool {
@@ -447,8 +437,8 @@ pub(crate) fn debug_get_source(frame: &LuaDebug) -> Option<&str> {
     }
 }
 
-/// Get the name of the function or execution unit the provided frame is
-/// located in if possible, otherwise return [`None`].
+/// Get the name of the function or execution unit the provided frame is located in if possible,
+/// otherwise return [`None`].
 pub(crate) fn debug_get_name(frame: &LuaDebug) -> Option<&str> {
     unsafe {
         if !frame.name.is_null() {
@@ -459,11 +449,10 @@ pub(crate) fn debug_get_name(frame: &LuaDebug) -> Option<&str> {
     }
 }
 
-/// Get the identifier (index) of the prototype being executed in the provided
-/// `frame` and the program counter inside this prototype.
+/// Get the identifier (index) of the prototype being executed in the provided `frame` and the
+/// program counter inside this prototype.
 ///
-/// This function returns [`None`] if such information don't exist for the
-/// provided frame.
+/// This function returns [`None`] if such information don't exist for the provided frame.
 pub(crate) fn debug_proto_and_pc(l: LuaState, frame: &LuaDebug) -> Option<(usize, usize)> {
     unsafe {
         let mut ext_pc: c_uint = 0;
@@ -478,8 +467,8 @@ pub(crate) fn debug_proto_and_pc(l: LuaState, frame: &LuaDebug) -> Option<(usize
     }
 }
 
-/// Get the prototype identifier of the function at the provided `index` if
-/// possible, [`None`] otherwise.
+/// Get the prototype identifier of the function at the provided `index` if possible, [`None`]
+/// otherwise.
 pub(crate) fn debug_get_func_id(l: LuaState, index: i32) -> Option<usize> {
     unsafe {
         let mut ext_id: c_uint = 0;
@@ -491,11 +480,10 @@ pub(crate) fn debug_get_func_id(l: LuaState, index: i32) -> Option<usize> {
     }
 }
 
-/// Get the local value at the provided `index` in the provided debug frame,
-/// push it on the current stack if it exists.
+/// Get the local value at the provided `index` in the provided debug frame, push it on the current
+/// stack if it exists.
 ///
-/// This function returns the local value name if it has been found, [`None`]
-/// otherwise.
+/// This function returns the local value name if it has been found, [`None`] otherwise.
 pub(crate) fn debug_get_local(l: LuaState, ar: &LuaDebug, index: i32) -> Option<&'static str> {
     unsafe {
         let ext_var_name = lua_getlocal(l, ar, index);
@@ -510,9 +498,8 @@ pub(crate) fn debug_get_local(l: LuaState, ar: &LuaDebug, index: i32) -> Option<
 
 // ----- Utils -----
 
-/// Helper function to get the absolute path to the file defining the required
-/// module if it exists. This function looks in the `LUA_PATH` environment
-/// variable.
+/// Helper function to get the absolute path to the file defining the required module if it exists.
+/// This function looks in the `LUA_PATH` environment variable.
 pub(crate) fn find_in_lua_path(module_name: &str) -> Option<PathBuf> {
     // Create the list of patterns to use for module search
     let mut searching_patterns: Vec<String> = Vec::new();
@@ -536,10 +523,9 @@ pub(crate) fn find_in_lua_path(module_name: &str) -> Option<PathBuf> {
     })
 }
 
-/// Transform the value in the stack at the provided `index` to a string and
-/// return it. This function use the `__tostring` Lua meta-method if the type
-/// of the value requires it. This function panics if the call to `__tostring`
-/// fails.
+/// Transform the value in the stack at the provided `index` to a string and return it. This
+/// function use the `__tostring` Lua meta-method if the type of the value requires it. This
+/// function panics if the call to `__tostring` fails.
 pub(crate) fn to_string(l: LuaState, index: i32) -> &'static str {
     let value_type = get_type(l, index);
     match value_type {

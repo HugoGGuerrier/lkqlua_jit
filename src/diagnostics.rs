@@ -1,7 +1,6 @@
 //! # Diagnostics module
 //!
-//! This module contains all required components to create, emit and display
-//! diagnostics.
+//! This module contains all required components to create, emit and display diagnostics.
 
 use crate::{
     errors::ErrorTemplate,
@@ -20,8 +19,7 @@ pub const BUG_KIND_COLOR: Color = Color::Red;
 pub const HINT_COLOR: Color = Color::Fixed(69);
 pub const ADVICE_COLOR: Color = Color::Fixed(147);
 
-/// This type should be used to collect diagnostics and iterate over them to
-/// create a final report.
+/// This type should be used to collect diagnostics and iterate over them to create a final report.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct DiagnosticCollector {
     diagnostics: Vec<Diagnostic>,
@@ -81,9 +79,8 @@ impl<'a> IntoIterator for &'a DiagnosticCollector {
     }
 }
 
-/// This type represents a diagnostic that may be emitted by the tool.
-/// This type is designed to be used in [`Result::Err`] values, and can be
-/// easily created from existing error types.
+/// This type represents a diagnostic that may be emitted by the tool. This type is designed to be
+/// used in [`Result::Err`] values, and can be easily created from existing error types.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Diagnostic {
     kind: DiagnosticKind,
@@ -191,8 +188,7 @@ impl Diagnostic {
         }
     }
 
-    /// Create a new error diagnostic from an error template with message
-    /// arguments.
+    /// Create a new error diagnostic from an error template with message arguments.
     pub fn error_from_template<T>(
         location: &SourceSection,
         error_template: &ErrorTemplate,
@@ -211,8 +207,7 @@ impl Diagnostic {
         }
     }
 
-    /// Create a new error diagnostic from an error template with message
-    /// arguments with hints.
+    /// Create a new error diagnostic from an error template with message arguments with hints.
     pub fn from_error_template_with_hints<T>(
         location: &SourceSection,
         error_template: &ErrorTemplate,
@@ -232,8 +227,7 @@ impl Diagnostic {
         }
     }
 
-    /// Create a new error diagnostic from an error template with arguments and
-    /// a stack trace.
+    /// Create a new error diagnostic from an error template with arguments and a stack trace.
     pub fn from_error_template_with_stack_trace<T>(
         location: &SourceSection,
         error_template: &ErrorTemplate,
@@ -281,8 +275,7 @@ impl Diagnostic {
 
     // --- Creation helpers
 
-    /// Create a new diagnostic from an LKQL parsing diagnostic in the provided
-    /// source.
+    /// Create a new diagnostic from an LKQL parsing diagnostic in the provided source.
     pub fn from_lkql_diagnostic(source: SourceId, diagnostic: &liblkqllang::Diagnostic) -> Self {
         Self {
             kind: DiagnosticKind::Error,
@@ -300,9 +293,8 @@ impl Diagnostic {
 
     // --- Other methods
 
-    /// Format this diagnostic and output the result in provided writable
-    /// object. If the result is going to be printed on `stdout`, please set
-    /// the related parameter accordingly.
+    /// Format this diagnostic and output the result in provided writable object. If the result is
+    /// going to be printed on `stdout`, please set the related parameter accordingly.
     pub fn print<W: Write>(
         &self,
         source_repo: &SourceRepository,
@@ -372,8 +364,8 @@ impl Diagnostic {
         }
     }
 
-    /// Print the diagnostic in the format "<kind_name>: <message>". This can
-    /// be used at places where you cannot access the source repository.
+    /// Print the diagnostic in the format "<kind_name>: <message>". This can be used at places
+    /// where you cannot access the source repository.
     fn print_message<W: Write>(&self, output: &mut W) {
         let line_prefix = format!("{}:", self.kind.label()).fg(self.kind.color());
         writeln!(output, "{line_prefix} {}", self.message).unwrap();
@@ -412,9 +404,8 @@ impl DiagnosticKind {
     }
 }
 
-/// This structure represents an hint in a diagnostic. A hint is a located
-/// additional piece of information that brings more context or advices about
-/// a diagnostic.
+/// This structure represents an hint in a diagnostic. A hint is a located additional piece of
+/// information that brings more context or advices about a diagnostic.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Hint {
     pub message: String,
@@ -428,8 +419,7 @@ impl Hint {
     }
 }
 
-/// This structure represents the location and the context of a call in a stack
-/// trace.
+/// This structure represents the location and the context of a call in a stack trace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallLocation {
     pub call_context: String,

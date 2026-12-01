@@ -1,8 +1,7 @@
 //! # LKQL lowering module
 //!
-//! This module contains all required operations to lower an LKQL parsing tree
-//! to the intermediate representation defined in the
-//! [`crate::intermediate_tree`] module.
+//! This module contains all required operations to lower an LKQL parsing tree to the intermediate
+//! representation defined in the [`crate::intermediate_tree`] module.
 
 use crate::{
     ExecutionContext,
@@ -46,16 +45,16 @@ use std::{
 };
 
 impl ExecutionUnit {
-    /// Lower the provided LKQL node as an intermediate [`ExecutionUnit`]. The
-    /// provided node MUST be one of the following variants:
+    /// Lower the provided LKQL node as an intermediate [`ExecutionUnit`]. The provided node MUST be
+    /// one of the following variants:
     ///   * [`LkqlNode::TopLevelList`]
     ///   * [`LkqlNode::FunDecl`]
     ///   * [`LkqlNode::AnonymousFunction`]
     ///   * [`LkqlNode::ListComprehension`]
     ///   * [`LkqlNode::NodePatternSelector`]
     ///
-    /// If there is errors during the lowering of LKQL source, this function
-    /// returns a [`Result::Err`] which contains all diagnostics.
+    /// If there is errors during the lowering of LKQL source, this function returns a
+    /// [`Result::Err`] which contains all diagnostics.
     pub fn lower_lkql_node(
         execution_context: &ExecutionContext,
         source: SourceId,
@@ -85,7 +84,7 @@ impl ExecutionUnit {
         // Create the origin location of the execution unit
         let l = loc(ctx, node);
 
-        // First, we get the name of the currently lowered execution unit.
+        // First, we get the name of the currently lowered execution unit
         let name = match &node {
             LkqlNode::TopLevelList(top_level) => {
                 let unit_path = PathBuf::from(top_level.unit()?.unwrap().filename()?);
@@ -112,9 +111,9 @@ impl ExecutionUnit {
         let mut local_units = Vec::new();
         all_local_execution_units(node, &mut local_units)?;
 
-        // Iterate over all children execution units to lower them and to
-        // associate each one to an index in the children units vector.
-        // This needs to be done before the lowering of the unit itself.
+        // Iterate over all children execution units to lower them and to associate each one to an
+        // index in the children units vector. This needs to be done before the lowering of the unit
+        // itself.
         let mut children_units = Vec::new();
         for unit in &local_units {
             ctx.child_index_map
@@ -225,8 +224,8 @@ impl ExecutionUnit {
                 }
             }
             LkqlNode::ListComprehension(list_comp) => {
-                // Get the collection bindings in the list comprehension, those
-                // are going to be the parameters of the created function.
+                // Get the collection bindings in the list comprehension, those are going to be the
+                // parameters of the created function.
                 let params = list_comp
                     .f_generators()?
                     .into_iter()
@@ -260,8 +259,7 @@ impl ExecutionUnit {
                 ExecutionUnitVariant::RawCallable { params, body }
             }
             LkqlNode::Query(_) | LkqlNode::NodePatternSelector(_) => {
-                // Create a name for the "elem" parameter, value input to the
-                // pattern.
+                // Create a name for the "elem" parameter, value input to the pattern
                 let elem_param_name = id_str(l, "elem");
                 let elem_param_id = ctx.new_tmp_id();
 
@@ -301,8 +299,8 @@ impl ExecutionUnit {
 }
 
 impl Node {
-    /// Lower an LKQL node as an intermediate node. All LKQL node kinds should
-    /// be accepted by this function.
+    /// Lower an LKQL node as an intermediate node. All LKQL node kinds should be accepted by this
+    /// function.
     fn lower_lkql_node(
         ctx: &mut LoweringContext<LkqlNode>,
         node: &LkqlNode,
@@ -330,8 +328,7 @@ impl Node {
                     searching_dirs.push(p.to_path_buf());
                 }
 
-                // Now get all directories in the "LKQL_PATH" environment
-                // variable.
+                // Now get all directories in the "LKQL_PATH" environment variable
                 if let Ok(lkql_path) = env::var("LKQL_PATH") {
                     env::split_paths(&lkql_path)
                         .filter(|p| p.exists() && p.is_dir())
@@ -353,8 +350,8 @@ impl Node {
                     })
                     .collect::<BTreeSet<_>>();
 
-                // Create the node that will represents the value to initialize
-                // the module local name.
+                // Create the node that will represents the value to initialize the module local
+                // name.
                 let module_value = if module_files.len() == 1 {
                     NodeVariant::CallExpr {
                         callee: bn(l, NodeVariant::ReadSymbol(id_str(l, G_LKQL_IMPORT))),
@@ -386,8 +383,8 @@ impl Node {
                     NodeVariant::UnitLiteral
                 };
 
-                // Check that there is exactly one matching file, and create
-                // the importation function call.
+                // Check that there is exactly one matching file, and create the importation
+                // function call.
                 NodeVariant::InitLocal { symbol: module_name, val: bn(l, module_value) }
             }
 
@@ -403,8 +400,8 @@ impl Node {
                     &mut named_args,
                 )?;
 
-                // There is a special case when the callee of the function is a
-                // dot access, in that case we emit a method call.
+                // There is a special case when the callee of the function is a dot access, in that
+                // case we emit a method call.
                 let name = fun_call.f_name()?;
                 match name {
                     LkqlNode::DotAccess(_) | LkqlNode::SafeAccess(_) => {
@@ -419,13 +416,13 @@ impl Node {
                             _ => unreachable!(),
                         };
 
-                        // Create a new named temporary value to compute the
-                        // prefix part of the dot access only once.
+                        // Create a new named temporary value to compute the prefix part of the dot
+                        // access only once.
                         let prefix_id = ctx.new_tmp_id();
                         let prefix_ref = bn(loc(ctx, &prefix), NodeVariant::Read(prefix_id));
 
-                        // Create a callee access node that use the prefix
-                        // temporary value created before.
+                        // Create a callee access node that use the prefix temporary value created
+                        // before.
                         let callee = bn(
                             loc(ctx, &name),
                             lower_member_access_with_prefix_check(
@@ -437,13 +434,13 @@ impl Node {
                             ),
                         );
 
-                        // Then create a vector argument containing the callee
-                        // that is used in the case of a method call.
+                        // Then create a vector argument containing the callee that is used in the
+                        // case of a method call.
                         let mut method_positional_args = positional_args.clone();
                         method_positional_args.insert(0, *prefix_ref.clone());
 
-                        // Finally create a node to check the type of the
-                        // prefix and decide at runtime how to act.
+                        // Finally create a node to check the type of the prefix and decide at
+                        // runtime how to act.
                         n(
                             l,
                             NodeVariant::IfExpr {
@@ -653,8 +650,8 @@ impl Node {
                 let recurse_unpack_loc = loc(ctx, &recurse_unpack_source);
                 let result_unpack_loc = loc(ctx, &result_unpack_source);
 
-                // Create a vector that will contains the object fields and
-                // place the lowered recurse expression.
+                // Create a vector that will contains the object fields and place the lowered
+                // recurse expression.
                 let mut object_fields = vec![
                     (
                         id_str(loc(ctx, &recurse_expr_source), REC_RECURSE_FIELD),
@@ -680,8 +677,7 @@ impl Node {
                     ]);
                 }
 
-                // Then return the object literal representing the "rec"
-                // expression.
+                // Then return the object literal representing the "rec" expression
                 NodeVariant::ObjectLiteral(object_fields)
             }
 
@@ -705,8 +701,7 @@ impl Node {
 
             // --- Query expression
             LkqlNode::Query(query) => {
-                // Lower the "from" expression, and if there is none, call the
-                // "roots" built-in
+                // Lower the "from" expression, and if there is none, call the "roots" built-in
                 let from_source = query.f_from_expr()?;
                 let from_expr = if let Some(ref from_expr_source) = from_source {
                     Self::lower_lkql_node(ctx, from_expr_source)?
@@ -721,8 +716,7 @@ impl Node {
                     )
                 };
 
-                // Wrap the "from" expression lowering result according to the
-                // unpacking.
+                // Wrap the "from" expression lowering result according to the unpacking
                 let wrapped_from_expr = if from_source.is_some() {
                     if matches!(query.f_unpack_from()?, LkqlNode::UnpackPresent(_)) {
                         from_expr.with_trait_requirement(ctx, &traits::iterable::TRAIT)
@@ -872,8 +866,8 @@ impl Node {
             }
 
             // --- Rewriting related nodes
-            // For now rewriting features aren't handled, we should add them at
-            // some point (https://github.com/HugoGGuerrier/lkqlua_jit/issues/9).
+            // For now rewriting features aren't handled, we should add them at some point
+            // (https://github.com/HugoGGuerrier/lkqlua_jit/issues/9).
             LkqlNode::ConstructorCall(_) => NodeVariant::NullLiteral,
             LkqlNode::UpperDotAccess(_) => NodeVariant::NullLiteral,
 
@@ -897,10 +891,8 @@ impl Node {
         })
     }
 
-    /// Lower all children of the provided `args_node` as arguments and place
-    /// them in provided buffers.
-    /// This function ensures no positional arguments are defined after a named
-    /// one.
+    /// Lower all children of the provided `args_node` as arguments and place them in provided
+    /// buffers. This function ensures no positional arguments are defined after a named one.
     fn lower_lkql_arguments(
         ctx: &mut LoweringContext<LkqlNode>,
         args_node: &LkqlNode,
@@ -912,8 +904,7 @@ impl Node {
             if let Some(ref arg) = maybe_arg? {
                 match arg {
                     LkqlNode::ExprArg(expr_arg) => {
-                        // Ensure that no named arguments have been
-                        // lowered yet.
+                        // Ensure that no named arguments have been lowered yet
                         if named_args.is_empty() {
                             positional_args
                                 .push(Self::lower_lkql_node(ctx, &expr_arg.f_value_expr()?)?);
@@ -948,10 +939,9 @@ impl Node {
         Ok(())
     }
 
-    /// Lower the provided pattern node into a intermediate tree node that
-    /// expresses the matching logic.
-    /// The provided `matched_value_id` should be the "let id" pointing to
-    /// the value to match.
+    /// Lower the provided pattern node into a intermediate tree node that expresses the matching
+    /// logic. The provided `matched_value_id` should be the "let id" pointing to the value to
+    /// match.
     fn lower_lkql_pattern(
         ctx: &mut LoweringContext<LkqlNode>,
         node: &LkqlNode,
@@ -965,8 +955,7 @@ impl Node {
         // Get the location of the pattern node
         let l = loc(ctx, node);
 
-        // Util function to combine a predicate vector in a "and" boolean
-        // expression.
+        // Util function to combine a predicate vector in a "and" boolean expression
         let combine_predicates = |mut predicates: Vec<Node>| match predicates.len() {
             0 => n(l, NodeVariant::BoolLiteral(true)),
             1 => predicates.remove(0),
@@ -1134,8 +1123,7 @@ impl Node {
 
             // --- List pattern
             LkqlNode::ListPattern(list_pattern) => {
-                // Create a variable to store the splat pattern if there is one
-                // in the list pattern.
+                // Create a variable to store the splat pattern if there is one in the list pattern
                 let mut maybe_splat_pattern = None;
 
                 // Start by lowering all sub-patterns
@@ -1148,8 +1136,7 @@ impl Node {
                 {
                     match sub_pattern_source? {
                         splat_pattern @ LkqlNode::SplatPattern(_) => {
-                            // Emit an error if a splat pattern has already
-                            // been stored.
+                            // Emit an error if a splat pattern has already been stored
                             if let Some(ref previous_splat_pattern) = maybe_splat_pattern {
                                 ctx.diagnostics
                                     .add(Diagnostic::from_error_template_with_hints::<&str>(
@@ -1167,8 +1154,7 @@ impl Node {
                             maybe_splat_pattern = Some(splat_pattern);
                         }
                         sub_pattern_source => {
-                            // Register an error if there is a pattern after a
-                            // splat one.
+                            // Register an error if there is a pattern after a splat one
                             if let Some(ref splat_pattern) = maybe_splat_pattern {
                                 ctx.diagnostics
                                     .add(Diagnostic::from_error_template_with_hints::<&str>(
@@ -1232,8 +1218,8 @@ impl Node {
                     ),
                 );
 
-                // If there is a splat pattern with a binding, add its
-                // corresponding initialization at the end of sub-patterns
+                // If there is a splat pattern with a binding, add its corresponding initialization
+                // at the end of sub-patterns
                 if let Some(LkqlNode::SplatPattern(splat_pattern)) = maybe_splat_pattern
                     && let Some(binding) = splat_pattern.f_binding()?
                 {
@@ -1280,8 +1266,7 @@ impl Node {
                 {
                     match sub_pattern_source? {
                         splat_pattern @ LkqlNode::SplatPattern(_) => {
-                            // Emit an error if a splat pattern has already
-                            // been stored.
+                            // Emit an error if a splat pattern has already been stored
                             if let Some(ref previous_splat_pattern) = maybe_splat_pattern {
                                 ctx.diagnostics
                                     .add(Diagnostic::from_error_template_with_hints::<&str>(
@@ -1303,8 +1288,8 @@ impl Node {
                                 // Get the name of the matched field
                                 let field_name = opa.f_name()?;
 
-                                // Create the identifier to access the field
-                                // value and the sub-tree to initialize it.
+                                // Create the identifier to access the field value and the sub-tree
+                                // to initialize it.
                                 let elem_id = ctx.new_tmp_id();
                                 let dot_access = n(
                                     loc(ctx, &assoc_source),
@@ -1314,8 +1299,8 @@ impl Node {
                                     },
                                 );
 
-                                // Add the field match in sub-patterns and
-                                // store the matched fields name.
+                                // Add the field match in sub-patterns and store the matched fields
+                                // name.
                                 sub_patterns.push(
                                     Self::lower_lkql_pattern(ctx, &opa.f_pattern()?, elem_id)?
                                         .with_let(elem_id, dot_access),
@@ -1354,8 +1339,7 @@ impl Node {
                     )],
                 ));
 
-                // If there is a splat pattern with a bindings, assign the
-                // remaining object to it.
+                // If there is a splat pattern with a bindings, assign the remaining object to it
                 if let Some(LkqlNode::SplatPattern(splat_pattern)) = maybe_splat_pattern.as_ref()
                     && let Some(binding) = splat_pattern.f_binding()?
                 {
@@ -1436,8 +1420,7 @@ impl Node {
                 // Collect all checks in a vector
                 let mut matching_elems = Vec::new();
 
-                // Lower the value pattern if there is on, otherwise check that
-                // the value exists.
+                // Lower the value pattern if there is on, otherwise check that the value exists
                 if let Some(pattern) = complex_pattern.f_pattern()? {
                     matching_elems.push(Self::lower_lkql_pattern(ctx, &pattern, matched_value_id)?)
                 } else {
@@ -1490,10 +1473,9 @@ impl Node {
         Ok(n(l, variant))
     }
 
-    /// Lower the provided pattern detail node into a intermediate tree node
-    /// that evaluates to a boolean.
-    /// The provided `detailed_values_id` should be the "let id" pointing to
-    /// the value to get the detail from.
+    /// Lower the provided pattern detail node into a intermediate tree node that evaluates to a
+    /// boolean. The provided `detailed_values_id` should be the "let id" pointing to the value to
+    /// get the detail from.
     fn lower_lkql_pattern_detail(
         ctx: &mut LoweringContext<LkqlNode>,
         node: &LkqlNode,
@@ -1525,8 +1507,8 @@ impl Node {
                     .variant
             }
             LkqlNode::NodePatternProperty(pattern_property) => {
-                // Get the LKQL call node in the detail and prepare a temporary
-                // value for its result.
+                // Get the LKQL call node in the detail and prepare a temporary value for its
+                // result.
                 let call = match pattern_property.f_call()? {
                     LkqlNode::FunCall(fun_call) => fun_call,
                     _ => unreachable!(),
@@ -1562,8 +1544,8 @@ impl Node {
                     },
                 );
 
-                // Then create the node variant to call the property and match
-                // it against expected result.
+                // Then create the node variant to call the property and match it against expected
+                // result.
                 Self::lower_lkql_pattern(
                     ctx,
                     &pattern_property.f_expected_value()?,
@@ -1706,8 +1688,8 @@ fn id(ctx: &LoweringContext<LkqlNode>, node: &LkqlNode) -> Identifier {
     Identifier::new(loc(ctx, node), node.text().unwrap())
 }
 
-/// Lower access to `member` on `prefix` and wrap the result in a runtime check
-/// to ensure the access succeeded.
+/// Lower access to `member` on `prefix` and wrap the result in a runtime check to ensure the access
+/// succeeded.
 fn lower_member_with_access_check(
     ctx: &mut LoweringContext<LkqlNode>,
     origin_location: &SourceSection,
@@ -1742,11 +1724,10 @@ fn lower_member_with_access_check(
     }
 }
 
-/// Lower access of `member` on the `prefix_ref` node with a wrapper that
-/// checks whether the prefix is null.
+/// Lower access of `member` on the `prefix_ref` node with a wrapper that checks whether the prefix
+/// is null.
 ///
-/// According to `is_safe`, raise an error if the prefix is null, or return
-/// null.
+/// According to `is_safe`, raise an error if the prefix is null, or return null.
 fn lower_member_access_with_prefix_check(
     ctx: &mut LoweringContext<LkqlNode>,
     origin_location: &SourceSection,
@@ -1757,8 +1738,7 @@ fn lower_member_access_with_prefix_check(
     // Make a alias to the origin location
     let l = *origin_location;
 
-    // Create the node to execute if the prefix in dot
-    // access is null
+    // Create the node to execute if the prefix in dot access is null
     let if_prefix_null = n(
         l,
         if is_safe {
@@ -1768,7 +1748,7 @@ fn lower_member_access_with_prefix_check(
         },
     );
 
-    // Return the dot access wrapped in a null checking node.
+    // Return the dot access wrapped in a null checking node
     prefix_ref
         .clone()
         .with_equality_check(
@@ -1779,9 +1759,8 @@ fn lower_member_access_with_prefix_check(
         .variant
 }
 
-/// Lower the provided arm list as an conditional expression matching the
-/// provided `matched_value` and returning the value of the arm that succeeds
-/// to match.
+/// Lower the provided arm list as an conditional expression matching the provided `matched_value`
+/// and returning the value of the arm that succeeds to match.
 fn lower_matching_arms(
     ctx: &mut LoweringContext<LkqlNode>,
     matched_value: Node,
@@ -1847,18 +1826,15 @@ fn lower_matching_arms(
         .with_let(matched_value_id, matched_value))
 }
 
-/// Util function to get whether the provided LKQL parsing node introduce a
-/// new lexical scope.
+/// Util function to get whether the provided LKQL parsing node introduce a new lexical scope.
 fn has_lexical_scope(node: &LkqlNode) -> bool {
     matches!(node, LkqlNode::BlockExpr(_) | LkqlNode::IsClause(_))
 }
 
-/// Util function to find all local declarations from the provided node.
-/// Is defined as "declaration" all nodes that introduce a new symbol in the
-/// lexical environment.
-/// A declaration is defined as "local" if it isn't contained in the same
-/// scope as the current node.
-/// Are defined as "scope introducing" the following LKQL nodes:
+/// Util function to find all local declarations from the provided node. Is defined as "declaration"
+/// all nodes that introduce a new symbol in the lexical environment. A declaration is defined as
+/// "local" if it isn't contained in the same scope as the current node. Are defined as "scope
+/// introducing" the following LKQL nodes:
 ///   * [`LkqlNode::TopLevelList`]
 ///   * [`LkqlNode::FunDecl`]
 ///   * [`LkqlNode::SelectorDecl`]
@@ -1913,11 +1889,10 @@ fn all_local_decls(node: &LkqlNode, output: &mut Vec<LkqlNode>) -> Result<(), Bo
     Ok(())
 }
 
-/// Util function to get all lexical symbols that are local to the given node.
-/// Local symbols are represented by identifiers with their locations being
-/// the declaration location.
-/// This function relies on [`all_local_decls`] to compute its result, meaning
-/// that all concepts described in the latter's doc are true for this function.
+/// Util function to get all lexical symbols that are local to the given node. Local symbols are
+/// represented by identifiers with their locations being the declaration location. This function
+/// relies on [`all_local_decls`] to compute its result, meaning that all concepts described in the
+/// latter's doc are true for this function.
 fn all_local_symbols(
     node: &LkqlNode,
     ctx: &LoweringContext<LkqlNode>,
@@ -1946,20 +1921,16 @@ fn all_local_symbols(
     Ok(local_symbols)
 }
 
-/// Util function to find all execution units in the local environment of the
-/// provided node.
-/// A node is considered as a "execution units" if it can be lowered by the
-/// [`ExecutionUnit::lower_lkql_node`] method.
-/// The locality is different from the one defined in the [`all_local_decls`]
-/// function. We explore the whole tree to found all units, stopping the
-/// recursion on execution units bodies. IOW, we return all direct children
-/// units.
+/// Util function to find all execution units in the local environment of the provided node. A node
+/// is considered as a "execution units" if it can be lowered by the
+/// [`ExecutionUnit::lower_lkql_node`] method. The locality is different from the one defined in the
+/// [`all_local_decls`] function. We explore the whole tree to found all units, stopping the
+/// recursion on execution units bodies. IOW, we return all direct children units.
 fn all_local_execution_units(
     node: &LkqlNode,
     output: &mut Vec<LkqlNode>,
 ) -> Result<(), Box<Diagnostic>> {
-    /// Internal recursing function to explore recursively the parsing tree
-    /// from the provided node.
+    /// Internal recursing function to explore recursively the parsing tree from the provided node.
     fn internal_recurse(node: LkqlNode, output: &mut Vec<LkqlNode>) -> Result<(), Box<Diagnostic>> {
         match &node {
             LkqlNode::TopLevelList(_)

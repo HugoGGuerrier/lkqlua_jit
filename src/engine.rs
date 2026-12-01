@@ -81,8 +81,8 @@ impl Engine {
         self.registered_globals.insert(String::from(name));
     }
 
-    /// Run the given bytecode buffer in the engine, returning the potential
-    /// diagnostic in case of a runtime error.
+    /// Run the given bytecode buffer in the engine, returning the potential diagnostic in case of a
+    /// runtime error.
     ///
     /// This function leaves the execution result on the top of the Lua stack.
     pub fn run_bytecode(
@@ -141,8 +141,7 @@ impl Engine {
         // Pop the error handler
         remove_value(l, error_handler);
 
-        // If there was an error during the execution, parse diagnostics as
-        // JSON and return them.
+        // If there was an error during the execution, parse diagnostics as JSON and return them
         if let Err(serialized_diagnostics) = call_res {
             Err(DiagnosticCollector::from_json(&serialized_diagnostics).unwrap())
         }
@@ -155,9 +154,9 @@ impl Engine {
 
 // ----- Runtime error handling -----
 
-/// Error handling function: it is responsible of turning a pure Lua error into
-/// an correctly encoded error object containing all information required by
-/// the LKQL [`Engine`] to display a beautiful error about the LKQL source.
+/// Error handling function: it is responsible of turning a pure Lua error into an correctly encoded
+/// error object containing all information required by the LKQL [`Engine`] to display a beautiful
+/// error about the LKQL source.
 #[unsafe(no_mangle)]
 extern "C" fn handle_error(l: LuaState) -> c_int {
     /// This type represents an element in the call stack
@@ -168,8 +167,7 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
     }
 
     impl TraceElement {
-        /// Get the [`ExtendedPrototype`] instance this trace element is
-        /// leading to.
+        /// Get the [`ExtendedPrototype`] instance this trace element is leading to.
         fn get_prototype<'a>(&'a self, ctx: &'a ExecutionContext) -> &'a ExtendedPrototype {
             &ctx.compilation_cache
                 .get(&self.source_id)
@@ -177,8 +175,7 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
                 .prototypes[self.prototype_id]
         }
 
-        /// Get the [`SourceSection`] object this trace element is
-        /// representing.
+        /// Get the [`SourceSection`] object this trace element is representing.
         fn to_source_section(&self, ctx: &ExecutionContext) -> SourceSection {
             let current_prototype = self.get_prototype(ctx);
             *current_prototype
@@ -215,8 +212,7 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
         }
     }
 
-    // Then fetch the raw error message and start by extracting different parts
-    // from it.
+    // Then fetch the raw error message and start by extracting different parts from it
     let location_header_matcher = Regex::new(r"^.*:\d+: (.*)$").unwrap();
     let raw_error_message = to_string(l, get_top(l));
     let error_message = if let Some(groups) = location_header_matcher.captures(raw_error_message) {
@@ -232,8 +228,8 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
         // Fetch the error template id and all arguments for it
         let (template_id, message_args) =
             if let Some(error_instance) = ErrorInstance::from_json(error_message) {
-                // If the message can be parsed as an error instance, we have
-                // to fetch error template arguments.
+                // If the message can be parsed as an error instance, we have to fetch error
+                // template arguments.
                 let message_args = error_instance
                     .message_args
                     .into_iter()
@@ -258,8 +254,7 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
                     .collect::<Vec<_>>();
                 (error_instance.template_id, message_args)
             } else {
-                // If the error message is not a valid JSON, parse it with the
-                // custom function.
+                // If the error message is not a valid JSON, parse it with the custom function
                 parse_lua_error(error_message)
             };
 
@@ -274,8 +269,7 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
             .1
             .to_source_section(execution_context);
 
-        // Finally, create the diagnostic collector with the new diagnostic in
-        // it.
+        // Finally, create the diagnostic collector with the new diagnostic in it
         DiagnosticCollector::from(Diagnostic::from_error_template_with_stack_trace(
             &diagnostic_location,
             ERROR_TEMPLATE_REPOSITORY[template_id],
@@ -292,14 +286,12 @@ extern "C" fn handle_error(l: LuaState) -> c_int {
         ))
     };
 
-    // Finally, place the encoded runtime error on the stack as the function
-    // result.
+    // Finally, place the encoded runtime error on the stack as the function result
     push_string(l, &diagnostics.to_json());
     1
 }
 
-/// Parse the error message coming from the Lua engine and map it to an LKQL
-/// error.
+/// Parse the error message coming from the Lua engine and map it to an LKQL error.
 fn parse_lua_error(error_message: &str) -> (usize, Vec<String>) {
     let mut final_message = error_message[..1].to_uppercase();
     final_message.push_str(&error_message[1..]);

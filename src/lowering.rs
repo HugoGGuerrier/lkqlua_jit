@@ -1,7 +1,7 @@
 //! # Source lowering module
 //!
-//! This module is the base of the source lowering process. Its purpose is to
-//! hold all common logics used by source lowering passes.
+//! This module is the base of the source lowering process. Its purpose is to hold all common logics
+//! used by source lowering passes.
 
 use crate::{
     ExecutionContext,
@@ -26,8 +26,7 @@ struct LoweringContext<'a: 'b, 'b, T> {
     /// The source that is currently being lowered.
     lowered_source: SourceId,
 
-    /// Map each execution unit declaration node to the its index in its parent
-    /// children unit array.
+    /// Map each execution unit declaration node to the its index in its parent children unit array.
     child_index_map: HashMap<T, u16>,
 
     /// Counter of anonymous functions, used to name them.
@@ -70,8 +69,8 @@ impl<'a: 'b, 'b, T> LoweringContext<'a, 'b, T> {
 // ----- Lowering helpers -----
 
 impl Node {
-    /// Wrap the current node using the provided wrapper creation function,
-    /// propagating all information in the current node to the wrapper.
+    /// Wrap the current node using the provided wrapper creation function, propagating all
+    /// information in the current node to the wrapper.
     fn with_wrapper<F>(self, create_wrapper: F) -> Result<Self, Box<Diagnostic>>
     where
         F: FnOnce(Self) -> Result<NodeVariant, Box<Diagnostic>>,
@@ -143,8 +142,7 @@ impl Node {
         )
     }
 
-    /// Wrap this node in another to introduce a new named value in its
-    /// environment.
+    /// Wrap this node in another to introduce a new named value in its environment.
     fn with_let(self, id: usize, value: Self) -> Self {
         self.with_wrapper(|n| {
             Ok(NodeVariant::Let { id, value: Box::new(value), r#in: Box::new(n) })
@@ -152,8 +150,7 @@ impl Node {
         .unwrap()
     }
 
-    /// Wrap the node inside an equality check dispatching the execution
-    /// according to the result.
+    /// Wrap the node inside an equality check dispatching the execution according to the result.
     fn with_equality_check(
         self,
         comparing_to: NodeVariant,
@@ -180,8 +177,8 @@ impl Node {
         )
     }
 
-    /// Wrap the provided node in a call to method named `method_name` on the
-    /// value represented by this node with provided arguments.
+    /// Wrap the provided node in a call to method named `method_name` on the value represented by
+    /// this node with provided arguments.
     fn with_method_call<T: Display + Hash + Eq>(
         self,
         ctx: &mut LoweringContext<T>,
@@ -191,8 +188,7 @@ impl Node {
         // Get the location of the node
         let l = self.origin_location;
 
-        // Create or get temporary valid id and reference for the dispatching
-        // parameter.
+        // Create or get temporary valid id and reference for the dispatching parameter
         let (dispatching_arg_id, dispatching_arg_ref) = match &self.variant {
             NodeVariant::Read(id) => (*id, self.clone()),
             _ => {
@@ -227,8 +223,7 @@ impl Node {
     }
 }
 
-/// Util function to emit a type checking node that raise an error in case of
-/// failure.
+/// Util function to emit a type checking node that raise an error in case of failure.
 fn type_requirement_helper<
     T: Display + Hash + Eq,
     F: Fn(Box<Node>) -> NodeVariant,

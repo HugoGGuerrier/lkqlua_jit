@@ -1,8 +1,7 @@
 //! # Selector list stream implementation
 //!
-//! This module defines the "selector list" implementation of the "Stream"
-//! LKQL type. This implementation use a selector body to generate its
-//! content.
+//! This module defines the "selector list" implementation of the "Stream" LKQL type. This
+//! implementation use a selector body to generate its content.
 
 use const_format::formatcp;
 

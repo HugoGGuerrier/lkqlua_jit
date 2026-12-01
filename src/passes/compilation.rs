@@ -1,7 +1,7 @@
 //! # Intermediate tree compilation module
 //!
-//! This module contains all required operations to compile any intermediate
-//! tree into a [`ExtendedBytecodeUnit`].
+//! This module contains all required operations to compile any intermediate tree into a
+//! [`ExtendedBytecodeUnit`].
 
 use crate::{
     builtins::{
@@ -58,9 +58,8 @@ const NAMED_ARGS_LOCAL_NAME: &str = "<named_args>";
 // ----- Compilation processes -----
 
 impl ExecutionUnit {
-    /// Compile this execution unit as a LuaJIT bytecode buffer. The result of
-    /// this function can be used to execute the semantics described by the
-    /// execution unit with the LuaJIT engine.
+    /// Compile this execution unit as a LuaJIT bytecode buffer. The result of this function can be
+    /// used to execute the semantics described by the execution unit with the LuaJIT engine.
     pub fn compile(
         &self,
         globals: &HashSet<String>,
@@ -82,8 +81,8 @@ impl ExecutionUnit {
         }
     }
 
-    /// Open a new frame in the compilation context and compile this execution
-    /// unit using the [`Self::internal_compile`] method.
+    /// Open a new frame in the compilation context and compile this execution unit using the
+    /// [`Self::internal_compile`] method.
     fn open_frame_and_compile<'a, 'b>(&'a self, ctx: &mut CompilationContext<'b>)
     where
         'a: 'b,
@@ -99,20 +98,18 @@ impl ExecutionUnit {
         ctx.frame = previous_frame;
     }
 
-    /// Compile the execution unit and all its children (direct and indirect
-    /// ones), and place the result in the provided  `output` buffer.
+    /// Compile the execution unit and all its children (direct and indirect ones), and place the
+    /// result in the provided `output` buffer.
     fn internal_compile<'a, 'b>(&'a self, ctx: &mut CompilationContext<'b>)
     where
         'a: 'b,
     {
-        // Save the previous execution unit and its data and update the
-        // compilation context.
+        // Save the previous execution unit and its data and update the compilation context
         let previous_unit = ctx.unit;
         ctx.unit = self;
         let previous_unit_data = mem::replace(&mut ctx.unit_data, ExecUnitCompilationData::new());
 
-        // Save the previous instruction buffer and create a new one for this
-        // unit.
+        // Save the previous instruction buffer and create a new one for this unit
         let previous_instructions = std::mem::take(&mut ctx.instructions);
 
         // Create compilation working values
@@ -175,8 +172,8 @@ impl ExecutionUnit {
                 // Set the argument count
                 arg_count = params.len() + 1;
 
-                // Declare a local value for the named arguments table, this
-                // is required for debug purposes.
+                // Declare a local value for the named arguments table, this is required for debug
+                // purposes.
                 ctx.frame
                     .borrow_mut()
                     .add_local(NAMED_ARGS_LOCAL_NAME, &self.origin_location);
@@ -198,8 +195,7 @@ impl ExecutionUnit {
                 // Add function parameters to the current frame
                 ctx.declare_locals(&param_identifiers);
 
-                // Emit instructions to ensure all parameters have a valid and
-                // unique value.
+                // Emit instructions to ensure all parameters have a valid and unique value
                 for (param_id, maybe_default_value) in params {
                     let param_slot = ctx.frame.borrow().get_local(&param_id.text).unwrap();
 
@@ -212,8 +208,8 @@ impl ExecutionUnit {
                     ctx.instructions.ad_no_loc(ISNEP, param_slot.slot, PRIM_NIL);
                     ctx.goto(test_both_label);
 
-                    // If there is no positional value, start by checking if
-                    // there is a named value for the parameter.
+                    // If there is no positional value, start by checking if there is a named value
+                    // for the parameter.
                     ctx.instructions.ad_no_loc(ISEQP, named_args_slot, PRIM_NIL);
                     ctx.goto(no_value_label);
                     emit_table_member_read(
@@ -239,8 +235,7 @@ impl ExecutionUnit {
                         );
                     }
 
-                    // Test if the parameter have both positional and named
-                    // values
+                    // Test if the parameter have both positional and named values
                     ctx.instructions.label(test_both_label);
                     ctx.instructions.ad_no_loc(ISEQP, named_args_slot, PRIM_NIL);
                     ctx.goto(next_label);
@@ -293,8 +288,8 @@ impl ExecutionUnit {
             }
         };
 
-        // Emit additional instructions to initialize unsafely closed bindings,
-        // they are inserted before all other instructions.
+        // Emit additional instructions to initialize unsafely closed bindings, they are inserted
+        // before all other instructions.
         for binding in ctx.frame.borrow().bindings.values() {
             if binding.closing_kind == ClosingKind::Unsafe {
                 ctx.instructions.insert_instruction(
@@ -316,8 +311,7 @@ impl ExecutionUnit {
         ctx.release_locals(death_label);
         ctx.instructions.label(death_label);
 
-        // Restore the previous execution unit and get data collected during
-        // compilation.
+        // Restore the previous execution unit and get data collected during compilation
         ctx.unit = previous_unit;
         let mut data = mem::replace(&mut ctx.unit_data, previous_unit_data);
 
@@ -327,14 +321,12 @@ impl ExecutionUnit {
         // Tell the parent execution unit it has a child
         ctx.unit_data.has_child = true;
 
-        // We add the prototype identifier as the last numeric constant of the
-        // prototype.
+        // We add the prototype identifier as the last numeric constant of the prototype
         data.constants
             .numeric_constants
             .push(NumericConstant::Integer(ctx.prototypes.len() as i32));
 
-        // Create the bytecode prototype and add it to the current context
-        // result.
+        // Create the bytecode prototype and add it to the current context result
         match &ctx.frame.borrow().variant {
             FrameVariant::Semantic { maximum_size, up_values, .. } => {
                 // Sort up-values from their index
@@ -381,22 +373,20 @@ impl ExecutionUnit {
 }
 
 impl Node {
-    /// Compile the node as a value creating unit, meaning that the result of
-    /// this node execution is placed into the `target_slot` during the
-    /// execution.
-    /// Instructions produced by this compilation are placed in the `output`
-    /// vector.
+    /// Compile the node as a value creating unit, meaning that the result of this node execution is
+    /// placed into the `target_slot` during the execution. Instructions produced by this
+    /// compilation are placed in the `output` vector.
     fn compile_as_value(&self, ctx: &mut CompilationContext, result_slot: u8) {
-        // If the node can be evaluated as a constant value that can be
-        // directly compiled, just return now.
+        // If the node can be evaluated as a constant value that can be directly compiled, just
+        // return now.
         if let Some(constant) = self.eval_as_constant()
             && constant.try_to_compile(ctx, result_slot)
         {
             return;
         }
 
-        // If we reach here the node can't be evaluated as a constant, so we
-        // have to compile it manually
+        // If we reach here the node can't be evaluated as a constant, so we have to compile it
+        // manually
         match &self.variant {
             // --- Call expressions
             NodeVariant::CallExpr { callee, positional_args, named_args } => {
@@ -512,9 +502,8 @@ impl Node {
                 iterable_access.release(ctx);
             }
             NodeVariant::IfExpr { condition, consequence, alternative } => {
-                // In a first place, we try to evaluate the condition as a
-                // boolean constant. If it succeeds, we only compile the useful
-                // branch.
+                // In a first place, we try to evaluate the condition as a boolean constant. If it
+                // succeeds, we only compile the useful branch.
                 if let Some(ConstantValue {
                     variant: ConstantValueVariant::Bool(const_cond), ..
                 }) = condition.eval_as_constant()
@@ -534,8 +523,8 @@ impl Node {
                 // Compile the condition as a branching node
                 condition.compile_as_branching(ctx, alternative_label);
 
-                // Then, compile the consequence, that is going to be executed
-                // if the condition is true
+                // Then, compile the consequence, that is going to be executed if the condition is
+                // true
                 consequence.compile_as_value(ctx, result_slot);
                 ctx.goto(next_label);
 
@@ -548,8 +537,7 @@ impl Node {
                 // Compile the block body
                 Self::compile_block_body(ctx, result_slot, body);
 
-                // Then compile the expression representing the value of the
-                // block.
+                // Then compile the expression representing the value of the block
                 val.compile_as_value(ctx, result_slot);
             }
 
@@ -585,8 +573,8 @@ impl Node {
                     )
                 }
 
-                // If the node hasn't been compile yet, fallback on emitting
-                // the fully slot-based variant.
+                // If the node hasn't been compile yet, fallback on emitting the fully slot-based
+                // variant.
                 if !already_compiled {
                     // Compile operands
                     let left_access = left.compile_as_access(ctx, Some(result_slot));
@@ -629,8 +617,7 @@ impl Node {
                 let if_false_label = ctx.instructions.new_label();
                 let next_label = ctx.instructions.new_label();
 
-                // Compile the current node as branching to emit short
-                // circuiting instructions.
+                // Compile the current node as branching to emit short circuiting instructions
                 self.compile_as_branching(ctx, if_false_label);
 
                 // Emit the code to set the result to "true"
@@ -648,8 +635,8 @@ impl Node {
             }
             NodeVariant::MiscBinOp { left, operator, right } => {
                 let (left_access, right_access) = match operator.variant {
-                    // The concatenation operation requires that values are
-                    // stored in contiguous slots.
+                    // The concatenation operation requires that values are stored in contiguous
+                    // slots.
                     MiscOperatorVariant::Concat => {
                         let operand_slots = ctx.frame.borrow_mut().reserve_contiguous_slots(2);
                         left.compile_as_value(ctx, operand_slots.first);
@@ -710,8 +697,7 @@ impl Node {
                 // First load the empty table that is going to be the result
                 emit_new_table(ctx, &self.origin_location, result_slot, 0, 5);
 
-                // Then compile all source iterables, placing them in a table
-                // in the same order.
+                // Then compile all source iterables, placing them in a table in the same order
                 let collections_table_slot = ctx.frame.borrow_mut().get_slot();
                 emit_new_table(
                     ctx,
@@ -732,8 +718,7 @@ impl Node {
                     collection_access.release(ctx);
                 }
 
-                // Place the table with all source collections in the resulting
-                // value.
+                // Place the table with all source collections in the resulting value
                 emit_table_member_write(
                     ctx,
                     Some(&self.origin_location),
@@ -743,8 +728,8 @@ impl Node {
                 );
                 ctx.frame.borrow_mut().release_slot(collections_table_slot);
 
-                // Get the child execution unit representing the comprehension
-                // body and place it in the result.
+                // Get the child execution unit representing the comprehension body and place it in
+                // the result.
                 let body_name = &ctx.unit.children_units[*body_index as usize].name;
                 ctx.frame
                     .borrow_mut()
@@ -792,8 +777,8 @@ impl Node {
                     selector_list::BODY_FIELD,
                 );
 
-                // Compile depths, min_depth and max_depth and emit code to
-                // place them in the result.
+                // Compile depths, min_depth and max_depth and emit code to place them in the
+                // result.
                 for (field_name, node) in &[
                     (selector_list::ROOT_FIELD, root),
                     (selector_list::DEPTH_FIELD, depth),
@@ -845,13 +830,12 @@ impl Node {
                 // Create the birth label of the local variable
                 let birth_label = ctx.instructions.new_label();
 
-                // Then compile the initialization value and place it into the
-                // reserved slot.
+                // Then compile the initialization value and place it into the reserved slot
                 let binding_slot = ctx.frame.borrow().get_local(&symbol.text).unwrap();
                 val.compile_as_value(ctx, binding_slot.slot);
 
-                // Then label the next instruction as the birthing one and flag
-                // the slot as initialized in the current frame.
+                // Then label the next instruction as the birthing one and flag the slot as
+                // initialized in the current frame.
                 ctx.instructions.label(birth_label);
                 ctx.frame.borrow_mut().init_local(&symbol.text, birth_label);
 
@@ -912,8 +896,8 @@ impl Node {
                                 &identifier.text,
                             );
                         }
-                        // If all previous step failed, the symbol doesn't
-                        // exists, so we emit an error about it.
+                        // If all previous step failed, the symbol doesn't exists, so we emit an
+                        // error about it.
                         else {
                             ctx.diagnostics.add(Diagnostic::error_from_template(
                                 &self.origin_location,
@@ -1047,8 +1031,8 @@ impl Node {
                 emit_set_metatable(ctx, Some(&self.origin_location), result_slot, type_impl);
             }
             NodeVariant::ObjectLiteral(items) => {
-                // Check if there is the same key multiple times in the object
-                // and emit a diagnostic if so.
+                // Check if there is the same key multiple times in the object and emit a diagnostic
+                // if so.
                 let mut seen_keys: HashSet<&Identifier> = HashSet::new();
                 for (key, _) in items {
                     if let Some(previous_key) = seen_keys.get(key) {
@@ -1087,8 +1071,8 @@ impl Node {
             | NodeVariant::PatternLiteral(_) => unreachable!(),
         }
 
-        /// Try compiling the provided arithmetic operation in a constant
-        /// optimized way, returning whether it is successful.
+        /// Try compiling the provided arithmetic operation in a constant optimized way, returning
+        /// whether it is successful.
         fn compile_arith_bin_op_with_constant_operand(
             ctx: &mut CompilationContext,
             result_slot: u8,
@@ -1098,8 +1082,8 @@ impl Node {
             constant_operand: NumericConstant,
             is_constant_left: bool,
         ) -> bool {
-            // If the right operand is 0 and the operation is a division, we
-            // statically know that the code is invalid.
+            // If the right operand is 0 and the operation is a division, we statically know that
+            // the code is invalid.
             if !is_constant_left && constant_operand == NumericConstant::Integer(0) {
                 ctx.diagnostics.add(Diagnostic::error_from_template::<&str>(
                     &operation.origin_location,
@@ -1147,8 +1131,7 @@ impl Node {
                     );
                 }
 
-                // Emit the code the perform the arithmetic operation with the
-                // constant operand.
+                // Emit the code the perform the arithmetic operation with the constant operand
                 ctx.instructions.abc(
                     &operation.origin_location,
                     op,
@@ -1167,14 +1150,12 @@ impl Node {
         }
     }
 
-    /// Compile the node as a value, but instead of placing it in a result slot
-    /// like the [`Self::compile_as_value`] function does, this function
-    /// returns a value representing an access to the node's result.
-    /// If the compiled node represent an access to an already stored value,
-    /// the result allow direct access to it, avoiding a useless copy.
-    /// Otherwise, this function reserve a temporary slot (or use the already
-    /// reserved provided one), and use the [`Self::compile_as_value`]
-    /// function to place the node result in it.
+    /// Compile the node as a value, but instead of placing it in a result slot like the
+    /// [`Self::compile_as_value`] function does, this function returns a value representing an
+    /// access to the node's result. If the compiled node represent an access to an already stored
+    /// value, the result allow direct access to it, avoiding a useless copy. Otherwise, this
+    /// function reserve a temporary slot (or use the already reserved provided one), and use the
+    /// [`Self::compile_as_value`] function to place the node result in it.
     fn compile_as_access(
         &self,
         ctx: &mut CompilationContext,
@@ -1280,20 +1261,17 @@ impl Node {
         }
     }
 
-    /// Compile the node as a branching one. It means that the node value is
-    /// going to be tested at runtime, and if it is falsy, execution is going
-    /// to jump to the provided `if_false_label` label.
-    /// This function also optimize boolean evaluation of logic and equality
-    /// operations.
+    /// Compile the node as a branching one. It means that the node value is going to be tested at
+    /// runtime, and if it is falsy, execution is going to jump to the provided `if_false_label`
+    /// label. This function also optimize boolean evaluation of logic and equality operations.
     fn compile_as_branching(&self, ctx: &mut CompilationContext, if_false_label: Label) {
-        // Use the `internal_compile` function to compile the node as a
-        // branching one.
+        // Use the `internal_compile` function to compile the node as a branching one
         let if_true_label = ctx.instructions.new_label();
         internal_compile(self, ctx, if_true_label, if_false_label, BranchingKind::IfFalse);
         ctx.instructions.label(if_true_label);
 
-        /// Internal branching compilation function, this is used to hide
-        /// branching optimization to other compiler parts.
+        /// Internal branching compilation function, this is used to hide branching optimization to
+        /// other compiler parts.
         fn internal_compile(
             node: &Node,
             ctx: &mut CompilationContext,
@@ -1301,8 +1279,8 @@ impl Node {
             if_false_label: Label,
             branching_kind: BranchingKind,
         ) {
-            // Closure to try compiling the provided comparison operation in a
-            // constant optimized way, returning whether it is successful.
+            // Closure to try compiling the provided comparison operation in a constant optimized
+            // way, returning whether it is successful.
             let compile_comp_bin_op_with_constant_operand =
                 |ctx: &mut CompilationContext,
                  operator: &CompOperator,
@@ -1358,8 +1336,7 @@ impl Node {
                             BranchingKind::IfFalse => if_false_label,
                         });
 
-                        // Label the next instruction as such and release the operand
-                        // access.
+                        // Label the next instruction as such and release the operand access
                         operand_access.release(ctx);
                         true
                     } else {
@@ -1369,8 +1346,7 @@ impl Node {
 
             match &node.variant {
                 NodeVariant::LogicBinOp { left, operator, right } => {
-                    // Create a label in case left operand is also a short
-                    // circuit operation.
+                    // Create a label in case left operand is also a short circuit operation
                     let eval_right_part_label = ctx.instructions.new_label();
 
                     // First, evaluate the left operand as a branching
@@ -1424,15 +1400,14 @@ impl Node {
                         _ => false,
                     };
 
-                    // If the node hasn't been compile yet, fallback on emitting
-                    // the fully slot-based variant.
+                    // If the node hasn't been compile yet, fallback on emitting the fully
+                    // slot-based variant.
                     if !already_compiled {
                         // Get access to left and right values
                         let left_access = left.compile_as_access(ctx, None);
                         let right_access = right.compile_as_access(ctx, None);
 
-                        // Get the inverted comparison operation code according to the
-                        // operator.
+                        // Get the inverted comparison operation code according to the operator
                         let op = match (operator.variant, branching_kind) {
                             (CompOperatorVariant::Equals, BranchingKind::IfFalse)
                             | (CompOperatorVariant::NotEquals, BranchingKind::IfTrue) => ISNEV,
@@ -1448,8 +1423,7 @@ impl Node {
                             | (CompOperatorVariant::GreaterOrEquals, BranchingKind::IfTrue) => ISGE,
                         };
 
-                        // Emit code to jump to the provided label if the comparison is
-                        // false.
+                        // Emit code to jump to the provided label if the comparison is false
                         ctx.instructions.ad(
                             &node.origin_location,
                             op,
@@ -1507,8 +1481,8 @@ impl Node {
                     expression_access.release(ctx);
                 }
 
-                // In all other cases, the node is compiled as an access and
-                // the value of the latter is tested to branch if required.
+                // In all other cases, the node is compiled as an access and the value of the latter
+                // is tested to branch if required.
                 _ => {
                     let result_access = node.compile_as_access(ctx, None);
                     let (op, label) = match branching_kind {
@@ -1523,9 +1497,8 @@ impl Node {
             }
         }
 
-        /// This type is used for internal branching optimization, it
-        /// represents what kind of branching the current node should compile
-        /// to.
+        /// This type is used for internal branching optimization, it represents what kind of
+        /// branching the current node should compile to.
         #[derive(Clone, Copy)]
         enum BranchingKind {
             IfTrue,
@@ -1533,13 +1506,11 @@ impl Node {
         }
     }
 
-    /// Compile the node as a function body, meaning that the emitted code is
-    /// going to return the value of this node to the caller.
-    /// This function also emits required instructions to close local up-values
-    /// for them to be available to children functions.
-    /// This function is used to compile composite expressions in an optimized
-    /// way by having return instructions in every branch, and use the tail
-    /// call recursion.
+    /// Compile the node as a function body, meaning that the emitted code is going to return the
+    /// value of this node to the caller. This function also emits required instructions to close
+    /// local up-values for them to be available to children functions. This function is used to
+    /// compile composite expressions in an optimized way by having return instructions in every
+    /// branch, and use the tail call recursion.
     fn compile_as_function_body(&self, ctx: &mut CompilationContext) {
         match &self.variant {
             // In the case of a function / method call, we can emit a tail call
@@ -1568,12 +1539,11 @@ impl Node {
                 ctx.frame.borrow_mut().release_slots(call_slots);
             }
 
-            // In the case of a conditional expression, avoid useless jump and
-            // compile each branch as returning.
+            // In the case of a conditional expression, avoid useless jump and compile each branch
+            // as returning.
             NodeVariant::IfExpr { condition, consequence, alternative } => {
-                // In a first place, we try to evaluate the condition as a
-                // boolean constant. If it succeeds, we only compile the useful
-                // branch.
+                // In a first place, we try to evaluate the condition as a boolean constant. If it
+                // succeeds, we only compile the useful branch.
                 if let Some(ConstantValue {
                     variant: ConstantValueVariant::Bool(const_cond), ..
                 }) = condition.eval_as_constant()
@@ -1611,8 +1581,7 @@ impl Node {
                 val.compile_as_function_body(ctx);
             }
 
-            // In the case of a new lexical scope, the wrapped expression is
-            // optimized.
+            // In the case of a new lexical scope, the wrapped expression is optimized
             NodeVariant::InLexicalScope { local_symbols, expr } => {
                 ctx.open_lexical_frame(local_symbols);
                 expr.compile_as_function_body(ctx);
@@ -1624,8 +1593,7 @@ impl Node {
                 ctx.instructions.ad(&self.origin_location, RET0, 0, 1);
             }
 
-            // In all other cases, just get an access to the value and return
-            // it.
+            // In all other cases, just get an access to the value and return it
             _ => {
                 let value_access = self.compile_as_access(ctx, None);
                 emit_closing_instruction(ctx);
@@ -1636,9 +1604,8 @@ impl Node {
         }
     }
 
-    /// Util function to compile a child execution unit. This function
-    /// initialize the local slot associated to the child at the provided index
-    /// with the child identifier as debug name.
+    /// Util function to compile a child execution unit. This function initialize the local slot
+    /// associated to the child at the provided index with the child identifier as debug name.
     fn compile_child_unit(
         ctx: &mut CompilationContext,
         origin_location: &SourceSection,
@@ -1654,16 +1621,15 @@ impl Node {
         // Get the slot to place the functional value in
         let binding_slot = ctx.frame.borrow().get_local(child_name).unwrap();
 
-        // Flag the local slot as initialized before compiling the
-        // unit to allow the latter to be recursive.
+        // Flag the local slot as initialized before compiling the unit to allow the latter to be
+        // recursive.
         ctx.frame.borrow_mut().init_local(child_name, birth_label);
         child_unit.open_frame_and_compile(ctx);
 
         // Add a child constant in the constant table
         let child_cst = ctx.unit_data.constants.get_child();
 
-        // Finally, emit instruction to set place the functional value
-        // in the local slot.
+        // Finally, emit instruction to set place the functional value in the local slot
         ctx.instructions
             .ad(origin_location, FNEW, binding_slot.slot, child_cst);
         ctx.instructions.label(birth_label);
@@ -1709,8 +1675,8 @@ impl Node {
             }
         }
 
-        // Emit instruction to create a new table or copy the constant one if
-        // the table has constant parts.
+        // Emit instruction to create a new table or copy the constant one if the table has constant
+        // parts.
         if !array_constant_elems.is_empty() || !hash_constant_elems.is_empty() {
             let table_cst =
                 ctx.unit_data
@@ -1731,8 +1697,7 @@ impl Node {
             );
         }
 
-        // Finally place values that cannot be represented with table constants
-        // in the table.
+        // Finally place values that cannot be represented with table constants in the table
         for (i, array_elem) in array_remains {
             let elem_access = array_elem.compile_as_access(ctx, None);
             emit_table_index_write(
@@ -1757,8 +1722,8 @@ impl Node {
         }
     }
 
-    /// Util function to prepare a function call and then return the slot range
-    /// in which the function and arguments are placed.
+    /// Util function to prepare a function call and then return the slot range in which the
+    /// function and arguments are placed.
     fn prepare_function_call(
         ctx: &mut CompilationContext,
         origin_location: &SourceSection,
@@ -1773,11 +1738,10 @@ impl Node {
             .reserve_contiguous_slots(positional_args.len() + 3);
         let named_args_slot = call_slots.first + 2;
 
-        // Evaluate the callee and place it in the first of the call slots.
+        // Evaluate the callee and place it in the first of the call slots
         callee.compile_as_value(ctx, call_slots.first);
 
-        // Compile named arguments to a table (or nil if there are no named
-        // arguments).
+        // Compile named arguments to a table (or nil if there are no named arguments)
         if named_args.is_empty() {
             ctx.instructions
                 .ad(origin_location, KPRI, named_args_slot, PRIM_NIL);
@@ -1846,11 +1810,10 @@ impl Node {
 }
 
 impl ConstantValue {
-    /// Try to compile the constant value by emitting required instructions to
-    /// set the `result_slot` to the runtime value represented by the constant.
-    /// Return whether the value has been compiled.
-    /// For now, only integers lower than [`i32::MAX`] are handled
-    /// (see https://github.com/HugoGGuerrier/lkqlua_jit/issues/3).
+    /// Try to compile the constant value by emitting required instructions to set the `result_slot`
+    /// to the runtime value represented by the constant. Return whether the value has been
+    /// compiled. For now, only integers lower than [`i32::MAX`] are handled (see
+    /// https://github.com/HugoGGuerrier/lkqlua_jit/issues/3).
     fn try_to_compile(&self, ctx: &mut CompilationContext, result_slot: u8) -> bool {
         match &self.variant {
             ConstantValueVariant::Nil => {
@@ -1878,8 +1841,8 @@ impl ConstantValue {
             ConstantValueVariant::Int(value) => {
                 let value_le_bytes = value.to_signed_bytes_le();
 
-                // If the value is in the i16 bounds, we can emit a simple
-                // immediate loading instruction.
+                // If the value is in the i16 bounds, we can emit a simple immediate loading
+                // instruction.
                 if value <= &BigInt::from(i16::MAX) && value >= &BigInt::from(i16::MIN) {
                     let mut le_bytes = [if value < &BigInt::ZERO { 0xFF_u8 } else { 0_u8 }; 2];
                     value_le_bytes
@@ -1933,8 +1896,7 @@ impl ConstantValue {
                     bytes.push((regex_addr >> (i * 8) & 0xFF) as u8);
                 }
 
-                // Create a integer table, each element being a byte from the
-                // regex pointer.
+                // Create a integer table, each element being a byte from the regex pointer
                 let ptr_table_cst =
                     ctx.unit_data
                         .constants
@@ -1963,8 +1925,7 @@ impl ConstantValue {
                 true
             }
 
-            // All other constant values are handled by the "standard"
-            // compilation function.
+            // All other constant values are handled by the "standard" compilation function
             _ => false,
         }
     }
@@ -1972,8 +1933,7 @@ impl ConstantValue {
 
 // ----- Compilation helpers -----
 
-/// Helper function to emit an iteration on an iterable value provided in a
-/// slot.
+/// Helper function to emit an iteration on an iterable value provided in a slot.
 fn emit_iteration<F>(
     ctx: &mut CompilationContext,
     origin_location: &SourceSection,
@@ -2019,10 +1979,8 @@ fn emit_iteration<F>(
     ctx.frame.borrow_mut().release_slot(variant_tmp);
 }
 
-/// Emit required instructions to raise a runtime error during the program
-/// execution.
-/// For now this function call the `error` Lua built-in with a simple text
-/// message.
+/// Emit required instructions to raise a runtime error during the program execution. For now this
+/// function call the `error` Lua built-in with a simple text message.
 fn emit_runtime_error(
     ctx: &mut CompilationContext,
     maybe_error_location: Option<&SourceSection>,
@@ -2108,8 +2066,8 @@ fn _access_table_index(
     }
 }
 
-/// Util function to load a table member (designated by a string constant).
-/// This function is used to factorize [`TGETS`] emission and optimization.
+/// Util function to load a table member (designated by a string constant). This function is used to
+/// factorize [`TGETS`] emission and optimization.
 fn emit_table_member_read(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2128,8 +2086,8 @@ fn emit_table_member_read(
     );
 }
 
-/// Util function to set a table member (designated by a string constant). This
-/// function is used to factorize [`TSETS`] emission and optimization.
+/// Util function to set a table member (designated by a string constant). This function is used to
+/// factorize [`TSETS`] emission and optimization.
 fn emit_table_member_write(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2182,8 +2140,8 @@ fn _access_table_field(
     }
 }
 
-/// Util function used to generate an instruction to create a new table and
-/// store it in the provided slot.
+/// Util function used to generate an instruction to create a new table and store it in the provided
+/// slot.
 fn emit_new_table(
     ctx: &mut CompilationContext,
     origin_location: &SourceSection,
@@ -2216,8 +2174,8 @@ fn emit_global_read(
         .ad_maybe_loc(maybe_origin_location, GGET, result_slot, global_name_cst);
 }
 
-/// Emit instructions to set the meta-table of the type designated by the
-/// provided name as the one of the table at the provided slot.
+/// Emit instructions to set the meta-table of the type designated by the provided name as the one
+/// of the table at the provided slot.
 fn emit_set_metatable(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2248,12 +2206,11 @@ fn emit_set_metatable(
     ctx.frame.borrow_mut().release_slots(call_slots);
 }
 
-/// Emit code that checks whether the value at `value_slot` is an instance
-/// of the `checked_type`. If so, jumps to the `target_label`.
+/// Emit code that checks whether the value at `value_slot` is an instance of the `checked_type`. If
+/// so, jumps to the `target_label`.
 ///
-/// If `reverse` is `true`, the checking logic is reversed and the emitted code
-/// will go to `target_label` if the value is NOT an instance of
-/// `checked_type`.
+/// If `reverse` is `true`, the checking logic is reversed and the emitted code will go to
+/// `target_label` if the value is NOT an instance of `checked_type`.
 fn emit_type_check(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2284,12 +2241,11 @@ fn emit_type_check(
     ctx.goto(target_label);
 }
 
-/// Emit code that checks whether the value at `value_slot` implements the
-/// `checked_trait`. If so, jumps to the `target_label`.
+/// Emit code that checks whether the value at `value_slot` implements the `checked_trait`. If so,
+/// jumps to the `target_label`.
 ///
-/// If `reverse` is `true`, the checking logic is reversed and the emitted code
-/// will go to `target_label` if the value is NOT implementing the
-/// `checked_trait`.
+/// If `reverse` is `true`, the checking logic is reversed and the emitted code will go to
+/// `target_label` if the value is NOT implementing the `checked_trait`.
 fn emit_trait_check(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2319,16 +2275,14 @@ fn emit_trait_check(
     ctx.goto(target_label);
 }
 
-/// Emit, if required, the instruction to close local values in the current
-/// frame.
+/// Emit, if required, the instruction to close local values in the current frame.
 fn emit_closing_instruction(ctx: &mut CompilationContext) {
     if let Some(close_from) = ctx.frame.borrow().get_slot_to_close_from() {
         ctx.instructions.ad_no_loc(UCLO, close_from, JUMP_BIASING);
     }
 }
 
-/// Emit required instructions to check if the divider in the `divider_slot` is
-/// zero.
+/// Emit required instructions to check if the divider in the `divider_slot` is zero.
 fn emit_div_by_zero_check(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2343,8 +2297,8 @@ fn emit_div_by_zero_check(
     ctx.instructions.label(next_label);
 }
 
-/// Emit instructions to preform an integer part fetching from the provided
-/// `working_slot`. The result is also placed in this `working_slot`.
+/// Emit instructions to preform an integer part fetching from the provided `working_slot`. The
+/// result is also placed in this `working_slot`.
 fn emit_int_part_fetching(
     ctx: &mut CompilationContext,
     maybe_origin_location: Option<&SourceSection>,
@@ -2397,9 +2351,9 @@ fn emit_int_part_fetching(
 
 // ----- Compilation support -----
 
-/// This type represents an access to an already reserved slot, it is used to
-/// discriminate an owned access (the caller must release the slot) and a
-/// borrowed one (the caller isn't responsible of freeing it).
+/// This type represents an access to an already reserved slot, it is used to discriminate an owned
+/// access (the caller must release the slot) and a borrowed one (the caller isn't responsible of
+/// freeing it).
 enum ValueAccess {
     OwnedTmp(u8),
     BorrowedTmp(u8),
@@ -2425,13 +2379,11 @@ struct CompilationContext<'a> {
     /// Symbols that are available as globals during the runtime.
     globals: &'a HashSet<String>,
 
-    /// The frame that is currently being used in the compilation process. This
-    /// stores all information about local symbols, up-values and temporary
-    /// slots.
+    /// The frame that is currently being used in the compilation process. This stores all
+    /// information about local symbols, up-values and temporary slots.
     frame: Rc<RefCell<Frame>>,
 
-    /// Mapping identifiers introduced by "let-in" expression to their storing
-    /// slot.
+    /// Mapping identifiers introduced by "let-in" expression to their storing slot.
     let_bindings: HashMap<usize, u8>,
 
     /// Execution unit that is currently being compiled.
@@ -2440,16 +2392,15 @@ struct CompilationContext<'a> {
     /// Data collected for the current compilation unit.
     unit_data: ExecUnitCompilationData,
 
-    /// This is the main result of the compilation process, it is filled during
-    /// the compilation of execution units (see [`ExecutionUnit::compile`]).
+    /// This is the main result of the compilation process, it is filled during the compilation of
+    /// execution units (see [`ExecutionUnit::compile`]).
     prototypes: Vec<ExtendedPrototype>,
 
     /// Buffer containing all instructions, result of the compilation process.
     instructions: ExtendedInstructionBuffer,
 
-    /// A collection of diagnostics collected during the compilation process,
-    /// if it is not empty, it means that the result of the compilation may be
-    /// invalid.
+    /// A collection of diagnostics collected during the compilation process, if it is not empty, it
+    /// means that the result of the compilation may be invalid.
     diagnostics: DiagnosticCollector,
 }
 
@@ -2470,26 +2421,24 @@ impl<'a> CompilationContext<'a> {
         }
     }
 
-    /// Add a new `goto` instruction in the instruction buffer with information
-    /// about the current frame in the context.
+    /// Add a new `goto` instruction in the instruction buffer with information about the current
+    /// frame in the context.
     fn goto(&mut self, label: Label) {
         let next_available_slot = self.frame.borrow_mut().peek_next_slot();
         self.instructions.goto(label, next_available_slot);
     }
 
-    /// Add a new `loop` instruction in the instruction buffer with information
-    /// about the current frame in the context.
+    /// Add a new `loop` instruction in the instruction buffer with information about the current
+    /// frame in the context.
     fn r#loop(&mut self, label: Label) {
         let next_available_slot = self.frame.borrow_mut().peek_next_slot();
         self.instructions.r#loop(label, next_available_slot);
     }
 
-    /// Util function to open a new lexical frame, initialize it with all its
-    /// local bindings, and return a reference to its parent frame for the
-    /// caller to restore the previous state.
+    /// Util function to open a new lexical frame, initialize it with all its local bindings, and
+    /// return a reference to its parent frame for the caller to restore the previous state.
     fn open_lexical_frame(&mut self, local_symbols: &[Identifier]) {
-        // Open a new lexical frame that will contains all symbols
-        // declared in the block.
+        // Open a new lexical frame that will contains all symbols declared in the block
         let parent_frame = self.frame.clone();
         let current_frame = Rc::new(RefCell::new(Frame::new_lexical(parent_frame)));
         self.frame = current_frame;
@@ -2498,10 +2447,9 @@ impl<'a> CompilationContext<'a> {
         self.declare_locals(local_symbols);
     }
 
-    /// Util function to close the currently opened lexical frame. This
-    /// function release all bindings of the current frame and restore the
-    /// parent one.
-    /// This function panics if the current frame isn't a lexical one.
+    /// Util function to close the currently opened lexical frame. This function release all
+    /// bindings of the current frame and restore the parent one. This function panics if the
+    /// current frame isn't a lexical one.
     fn close_lexical_frame(&mut self) {
         // Ensure the current frame is a lexical one
         assert!(matches!(self.frame.borrow().variant, FrameVariant::Lexical));
@@ -2516,9 +2464,9 @@ impl<'a> CompilationContext<'a> {
         self.frame = parent_frame;
     }
 
-    /// Util function to add a collection of symbols in the current frame as local
-    /// bindings. This function also checks duplicated declarations and add
-    /// corresponding diagnostics in the compilation context.
+    /// Util function to add a collection of symbols in the current frame as local bindings. This
+    /// function also checks duplicated declarations and add corresponding diagnostics in the
+    /// compilation context.
     fn declare_locals(&mut self, symbols: &[Identifier]) {
         for symbol in symbols {
             let maybe_local_slot = self.frame.borrow().is_conflicting(&symbol.text);
@@ -2541,9 +2489,8 @@ impl<'a> CompilationContext<'a> {
         }
     }
 
-    /// Util function to release all local bindings of the current frame and
-    /// store remaining data in the current [`ExecUnitCompilationData`]
-    /// instance.
+    /// Util function to release all local bindings of the current frame and store remaining data in
+    /// the current [`ExecUnitCompilationData`] instance.
     fn release_locals(&mut self, death_label: Label) {
         let all_bindings = self
             .frame
@@ -2559,8 +2506,8 @@ impl<'a> CompilationContext<'a> {
     }
 }
 
-/// This type contains all data required to compile an [`ExecutionUnit`] object
-/// into a bytecode [`Prototype`].
+/// This type contains all data required to compile an [`ExecutionUnit`] object into a bytecode
+/// [`Prototype`].
 #[derive(Debug)]
 struct ExecUnitCompilationData {
     has_child: bool,
@@ -2578,8 +2525,8 @@ impl ExecUnitCompilationData {
     }
 }
 
-/// This type stores all runtime constants, it is meant to be store in a
-/// [`ExecUnitCompilationData`] instance.
+/// This type stores all runtime constants, it is meant to be store in a [`ExecUnitCompilationData`]
+/// instance.
 #[derive(Debug)]
 struct ConstantRepository {
     complex_constants: Vec<ComplexConstant>,
@@ -2595,22 +2542,20 @@ impl ConstantRepository {
 
     // --- Constant access
 
-    /// Create a new [`ComplexConstant::Child`] and add it to the constant
-    /// repository, returning its index.
+    /// Create a new [`ComplexConstant::Child`] and add it to the constant repository, returning its
+    /// index.
     fn get_child(&mut self) -> u16 {
         Self::add_constant(ComplexConstant::Child, &mut self.complex_constants)
     }
 
-    /// Get the index in [`Self::numeric_constants`] corresponding to the
-    /// provided integer value, adding it as a constant if it is not already
-    /// in it.
+    /// Get the index in [`Self::numeric_constants`] corresponding to the provided integer value,
+    /// adding it as a constant if it is not already in it.
     fn get_from_int(&mut self, value: i32) -> u16 {
         self.get_from_numeric_constant(NumericConstant::Integer(value))
     }
 
-    /// Get the index in [`Self::complex_constants`] corresponding to the
-    /// provided string value, adding it as a constant if it is not already
-    /// in it.
+    /// Get the index in [`Self::complex_constants`] corresponding to the provided string value,
+    /// adding it as a constant if it is not already in it.
     fn get_from_string(&mut self, value: &str) -> u16 {
         self.get_from_complex_constant(ComplexConstant::String(String::from(value)))
     }
@@ -2630,17 +2575,15 @@ impl ConstantRepository {
         Self::get_or_add_constant(constant, &mut self.numeric_constants)
     }
 
-    /// Util function to get the index of the provided numeric constant as an
-    /// [`u8`] value if possible.
+    /// Util function to get the index of the provided numeric constant as an [`u8`] value if
+    /// possible.
     fn try_from_numeric_constant_as_u8(&mut self, constant: NumericConstant) -> Option<u8> {
         Self::try_adding_constant_as_u8(constant, &mut self.numeric_constants)
     }
 
-    /// Util internal function to add a constant in a vector of constant if
-    /// this one doesn't already contain an equivalent one.
-    /// The function return the index of the constant in the vector.
-    /// This function panics if the number of constant is too high (over
-    /// [`u16::MAX`]).
+    /// Util internal function to add a constant in a vector of constant if this one doesn't already
+    /// contain an equivalent one. The function return the index of the constant in the vector. This
+    /// function panics if the number of constant is too high (over [`u16::MAX`]).
     fn get_or_add_constant<T: PartialEq>(constant: T, constant_vector: &mut Vec<T>) -> u16 {
         if let Some(index) = constant_vector.iter().position(|e| e == &constant) {
             index as u16
@@ -2649,24 +2592,22 @@ impl ConstantRepository {
         }
     }
 
-    /// Util function to add a constant value in the provided vector
-    /// unconditionally, assert that the new vector size doesn't exceed the
-    /// [`u16::MAX`] limit, and return the recently added constant index.
+    /// Util function to add a constant value in the provided vector unconditionally, assert that
+    /// the new vector size doesn't exceed the [`u16::MAX`] limit, and return the recently added
+    /// constant index.
     fn add_constant<T>(constant: T, constant_vector: &mut Vec<T>) -> u16 {
         constant_vector.push(constant);
         assert!(constant_vector.len() <= u16::MAX as usize, "Too many constants");
         (constant_vector.len() - 1) as u16
     }
 
-    /// Util internal function to try adding a constant element in the provided
-    /// vector if it is not already in it. There are several possibilities:
-    ///   - If the constant is not in the vector and its size is lower than
-    ///     [`u8::MAX`], then the element is added in the vector and the
-    ///     function returns this new index.
-    ///   - If the constant is already in the vector and its index is lower
-    ///     than [`u8::MAX`], then this index is returned.
-    ///   - In all other cases, the vector isn't modified and [`None`] is
-    ///     returned.
+    /// Util internal function to try adding a constant element in the provided vector if it is not
+    /// already in it. There are several possibilities:
+    ///   - If the constant is not in the vector and its size is lower than [`u8::MAX`], then the
+    ///     element is added in the vector and the function returns this new index.
+    ///   - If the constant is already in the vector and its index is lower than [`u8::MAX`], then
+    ///     this index is returned.
+    ///   - In all other cases, the vector isn't modified and [`None`] is returned.
     fn try_adding_constant_as_u8<T: PartialEq>(
         constant: T,
         constant_vector: &mut Vec<T>,

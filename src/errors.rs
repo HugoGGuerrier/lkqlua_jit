@@ -1,8 +1,7 @@
 //! # Errors module
 //!
-//! This module is a storing place for all error message related information.
-//! It is used to centralize and provide a unique endpoint for error object
-//! creation.
+//! This module is a storing place for all error message related information. It is used to
+//! centralize and provide a unique endpoint for error object creation.
 
 use serde::{Deserialize, Serialize};
 
@@ -148,8 +147,7 @@ pub const UNKNOWN_NODE_TYPE: ErrorTemplate = ErrorTemplate {
     message_template: "Cannot find the \"{}\" node type",
 };
 
-/// Error when an element of a block expression body doesn't return the unit
-/// value.
+/// Error when an element of a block expression body doesn't return the unit value.
 pub const NOT_UNIT_BLOCK_ELEM: ErrorTemplate = ErrorTemplate {
     id: UNKNOWN_NODE_TYPE.id + 1,
     title: "Ignored expression",
@@ -212,8 +210,7 @@ pub const MULTIPLE_SPLAT_PATTERNS: ErrorTemplate = ErrorTemplate {
 
 // --- Misc errors
 
-/// Error coming from the Lua engine and that cannot be mapped to a more
-/// precise error.
+/// Error coming from the Lua engine and that cannot be mapped to a more precise error.
 pub const LUA_ENGINE_ERROR: ErrorTemplate = ErrorTemplate {
     id: MULTIPLE_SPLAT_PATTERNS.id + 1,
     title: "Error from the Lua engine",
@@ -229,8 +226,7 @@ pub const ANALYSIS_LIBRARY_ERROR: ErrorTemplate = ErrorTemplate {
 
 // --- The error repository
 
-/// This vector contains all error templates stored at the index of their
-/// identifier.
+/// This vector contains all error templates stored at the index of their identifier.
 pub const ERROR_TEMPLATE_REPOSITORY: &[&ErrorTemplate] = &[
     &UNKNOWN_SYMBOL,
     &UNINITIALIZED_SYMBOL,
@@ -285,9 +281,8 @@ pub struct ErrorTemplate {
 }
 
 impl ErrorTemplate {
-    /// Render the message template with the provided arguments. This function
-    /// panics if the provided argument count is not the same as the expected
-    /// one.
+    /// Render the message template with the provided arguments. This function panics if the
+    /// provided argument count is not the same as the expected one.
     pub fn render_message<T>(&self, args: &[T]) -> String
     where
         T: AsRef<str>,
@@ -317,8 +312,8 @@ impl ErrorTemplate {
     }
 }
 
-/// This type represents an instantiation an [`ErrorTemplate`], it carries all
-/// arguments for its associated template that can be runtime values.
+/// This type represents an instantiation an [`ErrorTemplate`], it carries all arguments for its
+/// associated template that can be runtime values.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ErrorInstance {
     pub template_id: usize,
@@ -348,8 +343,7 @@ pub enum ErrorInstanceArg {
     /// The argument is known at compile time.
     Static(String),
 
-    /// The argument value is in a frame slot at execution time. This slot
-    /// should be 0-indexed.
+    /// The argument value is in a frame slot at execution time. This slot should be 0-indexed.
     LocalValue(u8),
 }
 

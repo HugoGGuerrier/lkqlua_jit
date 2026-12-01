@@ -1,7 +1,7 @@
 //! # Intermediate tree static evaluation module
 //!
-//! This module host all support and entry points to perform static evaluation
-//! on an intermediate tree.
+//! This module host all support and entry points to perform static evaluation on an intermediate
+//! tree.
 
 use crate::{
     builtins::types::{
@@ -21,16 +21,15 @@ use std::collections::HashMap;
 mod test;
 
 impl Node {
-    /// Try to deduct the type of the expression represented by the node.
-    /// Returns [`None`] if this isn't possible to determine it.
+    /// Try to deduct the type of the expression represented by the node. Returns [`None`] if this
+    /// isn't possible to determine it.
     pub fn expr_type(&self) -> Option<&'static BuiltinType> {
         // Create a typing context and call the inner function
         let mut typing_context = EvaluationContext { let_bindings: HashMap::new() };
         self.expr_type_with_context(&mut typing_context)
     }
 
-    /// Inner function to get the type of an intermediate node in an evaluation
-    /// context.
+    /// Inner function to get the type of an intermediate node in an evaluation context.
     fn expr_type_with_context<'a: 'b, 'b: 'a>(
         &'a self,
         ctx: &mut EvaluationContext<'b>,
@@ -91,8 +90,8 @@ impl Node {
         }
     }
 
-    /// Try to evaluate this node as a constant value, returning it if this is
-    /// feasible. Otherwise this function returns [`None`].
+    /// Try to evaluate this node as a constant value, returning it if this is feasible. Otherwise
+    /// this function returns [`None`].
     pub fn eval_as_constant(&self) -> Option<ConstantValue> {
         // Call the inner function with an empty context
         let mut evaluation_context = EvaluationContext { let_bindings: HashMap::new() };
@@ -103,9 +102,8 @@ impl Node {
         &'a self,
         ctx: &mut EvaluationContext<'b>,
     ) -> Option<ConstantValue> {
-        /// Internal recursive function to evaluate a node as a constant
-        /// variant. This is used to avoid useless wrapping during constant
-        /// evaluation.
+        /// Internal recursive function to evaluate a node as a constant variant. This is used to
+        /// avoid useless wrapping during constant evaluation.
         fn eval_as_constant_variant<'a: 'b, 'b: 'a>(
             ctx: &mut EvaluationContext<'b>,
             node: &'a Node,
@@ -360,8 +358,8 @@ impl Node {
             }
         }
 
-        // Get the constant variant from the current node and return the
-        // wrapped constant value if some.
+        // Get the constant variant from the current node and return the wrapped constant value if
+        // some.
         eval_as_constant_variant(ctx, self)
             .map(|variant| ConstantValue { origin_location: self.origin_location, variant })
     }
@@ -464,8 +462,8 @@ impl ConstantValue {
         }
     }
 
-    /// Get the complex constant representing this constant value if it one
-    /// exists. Otherwise, this function returns [`None`].
+    /// Get the complex constant representing this constant value if it one exists. Otherwise, this
+    /// function returns [`None`].
     pub fn to_complex_constant(&self) -> Option<ComplexConstant> {
         match &self.variant {
             ConstantValueVariant::String(value) => Some(ComplexConstant::String(value.clone())),
@@ -500,8 +498,8 @@ impl ConstantValue {
         }
     }
 
-    /// Get the complex constant representing this constant value if it one
-    /// exists. Otherwise, this function returns [`None`].
+    /// Get the complex constant representing this constant value if it one exists. Otherwise, this
+    /// function returns [`None`].
     pub fn to_numeric_constant(&self) -> Option<NumericConstant> {
         match &self.variant {
             ConstantValueVariant::Int(value) => {
@@ -526,8 +524,8 @@ impl ConstantValue {
         }
     }
 
-    /// Get the table constant element representing this constant value if one
-    /// exists. Otherwise, this function return [`None`].
+    /// Get the table constant element representing this constant value if one exists. Otherwise,
+    /// this function return [`None`].
     pub fn to_table_constant_element(&self) -> Option<TableConstantElement> {
         match &self.variant {
             ConstantValueVariant::Bool(value) => {
@@ -554,9 +552,8 @@ impl ConstantValue {
     }
 }
 
-/// Compare left and right constant values with the appropriate comparison
-/// function. Return the boolean result of the comparison wrapped in a constant
-/// value.
+/// Compare left and right constant values with the appropriate comparison function. Return the
+/// boolean result of the comparison wrapped in a constant value.
 fn compare_ints_or_strings<F, G>(
     left: ConstantValueVariant,
     right: ConstantValueVariant,

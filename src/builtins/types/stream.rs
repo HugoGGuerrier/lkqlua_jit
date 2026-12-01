@@ -1,8 +1,8 @@
 //! # LKQL "Stream" type
 //!
-//! This module defines the LKQL "Stream" type. A stream in LKQL is a lazy
-//! collection that can be indexed and iterated. This is a polymorphic type,
-//! you can find all implementations of it in submodules.
+//! This module defines the LKQL "Stream" type. A stream in LKQL is a lazy collection that can be
+//! indexed and iterated. This is a polymorphic type, you can find all implementations of it in
+//! submodules.
 
 use crate::{
     builtins::{
@@ -33,10 +33,9 @@ pub mod lazy_comprehension;
 pub mod mapping;
 pub mod selector_list;
 
-/// Name of the internal method used to get the next element of the stream,
-/// there is no default implementation for this method, specializations must
-/// implement it.
-/// This method must return `nil` if there is no more elements in the stream.
+/// Name of the internal method used to get the next element of the stream, there is no default
+/// implementation for this method, specializations must implement it. This method must return `nil`
+/// if there is no more elements in the stream.
 const INTERNAL_NEXT_FIELD: &str = "field@internal_next";
 
 /// Name of the internal field containing the current size of the stream cache.

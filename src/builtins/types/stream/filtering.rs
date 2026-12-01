@@ -1,8 +1,8 @@
 //! # Filtering stream implementation
 //!
-//! This module defines the "filtering" implementation of the "Stream" LKQL
-//! type. This implementation generates a new stream by processing another one,
-//! opting out all elements that don't validate a predication function.
+//! This module defines the "filtering" implementation of the "Stream" LKQL type. This
+//! implementation generates a new stream by processing another one, opting out all elements that
+//! don't validate a predication function.
 
 use crate::{
     builtins::types::{TypeField, TypeImplementation, stream::INTERNAL_NEXT_FIELD},
@@ -10,8 +10,7 @@ use crate::{
 };
 use const_format::formatcp;
 
-/// Name of the field where the source iterator providing values to filter is
-/// stored.
+/// Name of the field where the source iterator providing values to filter is stored.
 pub const SOURCE_ITERATOR_FIELD: &str = "field@source_iterator";
 
 /// Name of the field where the predicate function is stored.

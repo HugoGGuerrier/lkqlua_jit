@@ -1,7 +1,7 @@
 //! # LKQLua JIT
 //!
-//! The library entry point of the LKQL engine, here you can find all required
-//! stuff to parse, compile and execute LKQL sources.
+//! The library entry point of the LKQL engine, here you can find all required stuff to parse,
+//! compile and execute LKQL sources.
 
 use crate::{
     bytecode::extended_bytecode::ExtendedBytecodeUnit,
@@ -37,19 +37,17 @@ pub mod sources;
 /// Content of the LKQL prelude.
 const PRELUDE_SOURCE: &str = include_str!("prelude.lkql");
 
-/// This type holds all required data to run LKQL sources using LuaJIT as a
-/// backend. This is what you have to use.
+/// This type holds all required data to run LKQL sources using LuaJIT as a backend. This is what
+/// you have to use.
 #[derive(Debug)]
 pub struct ExecutionContext<'a> {
     pub config: Config,
     pub source_repo: &'a mut SourceRepository,
 
-    /// Map used to store source time measurements associated to executed
-    /// sources.
+    /// Map used to store source time measurements associated to executed sources.
     pub timings: HashMap<SourceId, Timings>,
 
-    /// Map storing profiling data collected by the engine during the
-    /// execution.
+    /// Map storing profiling data collected by the engine during the execution.
     pub profiling_data: ProfilingData,
 
     /// Analysis context used to parse LKQL sources.
@@ -64,17 +62,17 @@ pub struct ExecutionContext<'a> {
     /// Inner execution engine to run LuaJIT bytecode buffers.
     engine: Engine,
 
-    /// This vector stores sources that are currently being executed in their
-    /// execution order (oldest first).
+    /// This vector stores sources that are currently being executed in their execution order
+    /// (oldest first).
     execution_stack: Vec<SourceId>,
 }
 
 impl<'a> ExecutionContext<'a> {
-    /// Create an initialize a new execution context. This is the first entry
-    /// point to the LKQL engine.
+    /// Create an initialize a new execution context. This is the first entry point to the LKQL
+    /// engine.
     ///
-    /// If any error occurs during the execution context initialization, this
-    /// function returns [`Err`] with all error messages.
+    /// If any error occurs during the execution context initialization, this function returns
+    /// [`Err`] with all error messages.
     pub fn new<'b: 'a>(
         config: Config,
         source_repo: &'b mut SourceRepository,
@@ -109,21 +107,20 @@ impl<'a> ExecutionContext<'a> {
         Ok(res)
     }
 
-    /// Get all symbols accessible as globals in this execution context by
-    /// fetching them from the engine.
+    /// Get all symbols accessible as globals in this execution context by fetching them from the
+    /// engine.
     pub fn get_globals(&self) -> &HashSet<String> {
         &self.engine.registered_globals
     }
 
-    /// Get all node types registered in this execution context by fetching
-    /// them in the loaded analysis library.
+    /// Get all node types registered in this execution context by fetching them in the loaded
+    /// analysis library.
     pub fn get_node_types(&self) -> &NodeTypeRepo {
         &self.engine.analysis_lib.node_types
     }
 
-    /// Execute the provided LKQL file, returning possible
-    /// [`DiagnosticCollector`] if the execution is not successful. This
-    /// method doesn't return the namespace produced by the provided LKQL
+    /// Execute the provided LKQL file, returning possible [`DiagnosticCollector`] if the execution
+    /// is not successful. This method doesn't return the namespace produced by the provided LKQL
     /// script, it only applies its side effects.
     pub fn execute_lkql_script(&mut self, file: &Path) -> Result<(), DiagnosticCollector> {
         // Add the source to this context and execute it
@@ -137,13 +134,12 @@ impl<'a> ExecutionContext<'a> {
         Ok(())
     }
 
-    /// Add the provided `file` as a source in this execution context and
-    /// return the identifier of it.
+    /// Add the provided `file` as a source in this execution context and return the identifier of
+    /// it.
     fn add_source_file(&mut self, file: &Path) -> Result<SourceId, DiagnosticCollector> {
         let (res, updated) = self.source_repo.add_source_file(file)?;
 
-        // If the file has been changed, remove its entry in the compilation
-        // cache.
+        // If the file has been changed, remove its entry in the compilation cache
         if updated {
             self.parsing_cache.remove(&res);
             self.compilation_cache.remove(&res);
@@ -152,8 +148,8 @@ impl<'a> ExecutionContext<'a> {
         Ok(res)
     }
 
-    /// Add a new source described by the provided `name` and `content`
-    /// information, returning its new identifier.
+    /// Add a new source described by the provided `name` and `content` information, returning its
+    /// new identifier.
     fn add_source_buffer(&mut self, name: &str, content: &str) -> SourceId {
         let res = self.source_repo.add_source_buffer(name, content);
         self.parsing_cache.remove(&res);
@@ -161,13 +157,12 @@ impl<'a> ExecutionContext<'a> {
         res
     }
 
-    /// Parse the source designated by the provided identifier using the LKQL
-    /// parsing library. If the parsing succeeds, this function populates the
-    /// [`Self::parsing_cache`] with the resulting analysis unit that contains the
-    /// syntax tree.
+    /// Parse the source designated by the provided identifier using the LKQL parsing library. If
+    /// the parsing succeeds, this function populates the [`Self::parsing_cache`] with the resulting
+    /// analysis unit that contains the syntax tree.
     ///
-    /// If the parsing encounter syntax error or an internal exception, an
-    /// [`Err`] instance is returned with all collected diagnostics.
+    /// If the parsing encounter syntax error or an internal exception, an [`Err`] instance is
+    /// returned with all collected diagnostics.
     ///
     /// This method may panic if:
     ///   * There is no source corresponding to the provided identifier
@@ -213,21 +208,20 @@ impl<'a> ExecutionContext<'a> {
             self.parsing_cache.insert(source, unit);
         }
 
-        // Finally, if we're here, we know that the parsing has been
-        // successfully made and place in the parsing cache.
+        // Finally, if we're here, we know that the parsing has been successfully made and place in
+        // the parsing cache.
         Ok(())
     }
 
-    /// Compile the source designated by the provided identifier. If the
-    /// compilation succeeds, this function populates the
-    /// [`Self::compilation_cache`] with the resulting bytecode.
+    /// Compile the source designated by the provided identifier. If the compilation succeeds, this
+    /// function populates the [`Self::compilation_cache`] with the resulting bytecode.
     ///
-    /// If the compilation encounter an error, an [`Err`] instance is returned
-    /// with all collected diagnostics.
+    /// If the compilation encounter an error, an [`Err`] instance is returned with all collected
+    /// diagnostics.
     fn compile_source(&mut self, source: SourceId) -> Result<(), DiagnosticCollector> {
         if !self.compilation_cache.contains_key(&source) {
-            // Here we know that the source hasn't been compiled before, so we
-            // perform the compilation.
+            // Here we know that the source hasn't been compiled before, so we perform the
+            // compilation.
             let mut time_point: Instant;
 
             // Parse the source file
@@ -276,8 +270,8 @@ impl<'a> ExecutionContext<'a> {
         Ok(())
     }
 
-    /// Execute the source designated by the provided identifier, leaving its
-    /// execution result in the top of the Lua stack.
+    /// Execute the source designated by the provided identifier, leaving its execution result in
+    /// the top of the Lua stack.
     fn execute_source(&mut self, source: SourceId) -> Result<(), DiagnosticCollector> {
         // Push the source on the execution stack
         self.execution_stack.push(source);
@@ -367,8 +361,8 @@ impl Write for Writable {
     }
 }
 
-/// This enum contains all elements that can be added to a "classic" output
-/// during a run of the engine.
+/// This enum contains all elements that can be added to a "classic" output during a run of the
+/// engine.
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash, ValueEnum)]
 pub enum DebugElement {
     All,
@@ -410,8 +404,7 @@ pub struct ProfilingData {
     /// A map associating each source name to its profiling data object.
     pub source_data: HashMap<String, SourceProfilingData>,
 
-    /// Counter of all samples that has been collected in this profiling data
-    /// instance.
+    /// Counter of all samples that has been collected in this profiling data instance.
     pub total_sample_count: u128,
 }
 
@@ -420,8 +413,8 @@ impl ProfilingData {
         Self { source_data: HashMap::new(), total_sample_count: 0 }
     }
 
-    /// Add the provided `sample_count` to the `line_num` counter in the
-    /// `function_name` function located in the `source_name` source.
+    /// Add the provided `sample_count` to the `line_num` counter in the `function_name` function
+    /// located in the `source_name` source.
     fn add_samples(
         &mut self,
         source_name: &str,
@@ -443,12 +436,10 @@ impl ProfilingData {
 /// Structure storing profiling data collected in a specific source.
 #[derive(Debug)]
 pub struct SourceProfilingData {
-    /// A map associating each function / execution unit name top its
-    /// collected profiling data.
+    /// A map associating each function / execution unit name top its collected profiling data.
     pub function_data: HashMap<String, FunctionProfilingData>,
 
-    /// Counter of all samples that has been collected for the source this
-    /// data represents.
+    /// Counter of all samples that has been collected for the source this data represents.
     pub total_sample_count: u128,
 }
 
@@ -457,8 +448,7 @@ impl SourceProfilingData {
         Self { function_data: HashMap::new(), total_sample_count: 0 }
     }
 
-    /// Add the provided `sample_count` to the `line_num` counter in the
-    /// `function_name` function.
+    /// Add the provided `sample_count` to the `line_num` counter in the `function_name` function.
     fn add_samples(&mut self, function_name: &str, line_num: u32, sample_count: u128) {
         self.total_sample_count += sample_count;
         if let Some(data) = self.function_data.get_mut(function_name) {
@@ -475,13 +465,11 @@ impl SourceProfilingData {
 /// Structure that stores profiling data inside a specific function.
 #[derive(Debug)]
 pub struct FunctionProfilingData {
-    /// Sample counters on lines in the function. Each key is a line number
-    /// (1-based index in the source), associated to a counter of samples
-    /// collected for this line.
+    /// Sample counters on lines in the function. Each key is a line number (1-based index in the
+    /// source), associated to a counter of samples collected for this line.
     pub line_counters: HashMap<u32, u128>,
 
-    /// Counter of all samples that has been collected in the function this
-    /// structure represents
+    /// Counter of all samples that has been collected in the function this structure represents
     pub total_sample_count: u128,
 }
 

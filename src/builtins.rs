@@ -1,7 +1,7 @@
 //! # LKQL Built-ins
 //!
-//! This module contains information and implementation for every built-in
-//! element of the LKQL language (functions and types).
+//! This module contains information and implementation for every built-in element of the LKQL
+//! language (functions and types).
 
 use crate::{
     builtins::{
@@ -23,8 +23,7 @@ pub mod traits;
 pub mod types;
 pub mod utils;
 
-/// Allocate a new vector and populate it with all LKQL built-in functions,
-/// then return it.
+/// Allocate a new vector and populate it with all LKQL built-in functions, then return it.
 pub fn get_builtin_bindings() -> HashMap<&'static str, RuntimeValue> {
     let mut res = HashMap::new();
     let mut b = |name: &'static str, value: RuntimeValue| res.insert(name, value);
@@ -47,8 +46,7 @@ pub fn get_builtin_bindings() -> HashMap<&'static str, RuntimeValue> {
     res
 }
 
-/// Allocate a new vector and populate it with all LKQL built-in types, then
-/// return it.
+/// Allocate a new vector and populate it with all LKQL built-in types, then return it.
 pub fn get_builtin_types() -> BuiltinTypeRepo {
     let mut known_tags = HashMap::new();
     let mut b = |t: &'static BuiltinType| -> &'static BuiltinType {

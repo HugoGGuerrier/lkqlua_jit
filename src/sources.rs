@@ -1,7 +1,7 @@
 //! # Abstract sources module
 //!
-//! This module contains all components required to load and fetch sources. Use
-//! the [`SourceRepository`] as entry point.
+//! This module contains all components required to load and fetch sources. Use the
+//! [`SourceRepository`] as entry point.
 
 use crate::diagnostics::{Diagnostic, DiagnosticCollector};
 use ariadne::Cache;
@@ -19,8 +19,7 @@ use std::{
 /// This structure holds all loaded sources.
 #[derive(Debug)]
 pub struct SourceRepository {
-    /// A map going to full file paths to their corresponding source
-    /// identifier.
+    /// A map going to full file paths to their corresponding source identifier.
     path_to_source_id: HashMap<PathBuf, SourceId>,
 
     /// All loaded sources, indexed by their identifier.
@@ -51,24 +50,23 @@ impl Default for SourceRepository {
 }
 
 impl SourceRepository {
-    /// Create a new empty source repository with default config
-    /// (see https://github.com/HugoGGuerrier/lkqlua_jit/issues/2).
+    /// Create a new empty source repository with default config (see
+    /// https://github.com/HugoGGuerrier/lkqlua_jit/issues/2).
     pub fn new() -> Self {
         Self { path_to_source_id: HashMap::new(), sources: Vec::new() }
     }
 
-    /// Read the provided file and store it as a source in this repository,
-    /// then return its identifier and whether the file has been (re)loaded.
+    /// Read the provided file and store it as a source in this repository, then return its
+    /// identifier and whether the file has been (re)loaded.
     ///
-    /// This function tries to avoid useless file reload, so before reading
-    /// the file, it checks if the latter has been modified since the last
-    /// load. If not, the source repository isn't modified, and the second
-    /// element of the result tuple is `false`.
+    /// This function tries to avoid useless file reload, so before reading the file, it checks if
+    /// the latter has been modified since the last load. If not, the source repository isn't
+    /// modified, and the second element of the result tuple is `false`.
     ///
     /// This method may return [`Err`] if:
     ///   * The provided path doesn't designate an existing file
-    ///   * The file designated by the provided file is not UTF-8 encoded
-    ///     (see https://github.com/HugoGGuerrier/lkqlua_jit/issues/1)
+    ///   * The file designated by the provided file is not UTF-8 encoded (see
+    ///     https://github.com/HugoGGuerrier/lkqlua_jit/issues/1)
     pub fn add_source_file(
         &mut self,
         file_path: &Path,
@@ -81,8 +79,8 @@ impl SourceRepository {
             .and_then(|md| md.modified())
             .ok();
 
-        // Then, if this file has already been loaded in this repository,
-        // compare the stored modification date with the one from metadata.
+        // Then, if this file has already been loaded in this repository, compare the stored
+        // modification date with the one from metadata.
         if let Some(&source_id) = self.path_to_source_id.get(&canonical_path)
             && let Some(known_last_change) = self.sources[source_id].last_modification()
             && let Some(current_last_change) = last_modification
@@ -91,8 +89,7 @@ impl SourceRepository {
             return Ok((source_id, false));
         }
 
-        // If we're here, the source must be updated or inserted in the
-        // repository.
+        // If we're here, the source must be updated or inserted in the repository
         let source_id = self
             .path_to_source_id
             .get(&canonical_path)
@@ -111,11 +108,11 @@ impl SourceRepository {
         Ok((source_id, true))
     }
 
-    /// Register the provided buffer in the source repository, returning the
-    /// identifier of the newly created source.
+    /// Register the provided buffer in the source repository, returning the identifier of the newly
+    /// created source.
     ///
-    /// This function store the new buffer unconditionally, overwriting the
-    /// existing one with the same name if there is.
+    /// This function store the new buffer unconditionally, overwriting the existing one with the
+    /// same name if there is.
     pub fn add_source_buffer(&mut self, name: &str, content: &str) -> SourceId {
         let source = Source::Buffer {
             name: String::from(name),
@@ -126,8 +123,7 @@ impl SourceRepository {
         source_id
     }
 
-    /// Get a reference to the source object associated to the provided
-    /// identifier, if any.
+    /// Get a reference to the source object associated to the provided identifier, if any.
     pub fn get_source_by_id(&self, source_id: SourceId) -> Option<&Source> {
         self.sources.get(source_id)
     }
@@ -146,8 +142,7 @@ pub enum Source {
         /// Content of the file.
         content: ariadne::Source<String>,
 
-        /// Last time the file has been modified when this source instance has
-        /// been created.
+        /// Last time the file has been modified when this source instance has been created.
         last_modification: Option<SystemTime>,
     },
     Buffer {
@@ -175,8 +170,7 @@ impl Source {
         }
     }
 
-    /// Get the last time the source origin has been modified, if this is
-    /// applicable to it.
+    /// Get the last time the source origin has been modified, if this is applicable to it.
     pub fn last_modification(&self) -> Option<SystemTime> {
         match self {
             Source::File { last_modification, .. } => *last_modification,
@@ -205,8 +199,8 @@ impl SourceSection {
         Self { source, start, end }
     }
 
-    /// Create a new source section start from the `from` start location and
-    /// finishing at the `to` end.
+    /// Create a new source section start from the `from` start location and finishing at the `to`
+    /// end.
     ///
     /// This method returns an error if:
     ///   * Sections are not about the same source
