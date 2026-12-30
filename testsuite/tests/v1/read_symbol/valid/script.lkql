@@ -24,7 +24,7 @@ test_3()
 
 # Test lexical scopes inside functions
 fun test_4(x) = {
-    val x = x -1;
+    val x = x - 1;
     print(x)
 }
 test_4(43)

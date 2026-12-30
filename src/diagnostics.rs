@@ -41,6 +41,14 @@ impl DiagnosticCollector {
         self.diagnostics.is_empty()
     }
 
+    /// Get whether this diagnostic collector contains a diagnostic that designate an unrecoverable
+    /// error.
+    pub fn has_error(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| matches!(d.kind, DiagnosticKind::Bug | DiagnosticKind::Error))
+    }
+
     /// Get a diagnostic collector from a serialized JSON string.
     pub fn from_json(json: &str) -> Option<Self> {
         serde_json::from_str::<Self>(json).ok()
@@ -100,12 +108,6 @@ impl From<std::io::Error> for Diagnostic {
 impl From<liblkqllang::Exception> for Diagnostic {
     fn from(value: liblkqllang::Exception) -> Self {
         Self::error_msg(value.information)
-    }
-}
-
-impl From<liblkqllang::Exception> for Box<Diagnostic> {
-    fn from(value: liblkqllang::Exception) -> Self {
-        Self::new(Diagnostic::from(value))
     }
 }
 

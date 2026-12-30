@@ -1,4 +1,4 @@
-//! # Intermediate tree compilation module
+//! # Intermediate tree compilation pass
 //!
 //! This module contains all required operations to compile any intermediate tree into a
 //! [`ExtendedBytecodeUnit`].
@@ -16,16 +16,16 @@ use crate::{
         self, ComplexConstant, JUMP_BIASING, NumericConstant, PRIM_FALSE, PRIM_NIL, PRIM_TRUE,
         TableConstantElement,
         extended_bytecode::{
-            ExtendedBytecodeUnit, ExtendedInstruction, ExtendedInstructionBuffer,
-            ExtendedInstructionVariant, ExtendedPrototype, ExtendedVariableData, Label,
+            ExtendedBytecodeUnit, ExtendedInstruction, ExtendedInstructionVariant,
+            ExtendedPrototype, ExtendedVariableData, Label,
         },
         op_codes::*,
     },
     diagnostics::{Diagnostic, DiagnosticCollector, Hint},
     errors::{
-        DIV_BY_ZERO, DUPLICATED_KEY, DUPLICATED_SYMBOL, ErrorInstance, ErrorInstanceArg,
-        ErrorTemplate, NO_VALUE_FOR_PARAM, NOT_UNIT_BLOCK_ELEM, POS_AND_NAMED_VALUE_FOR_PARAM,
-        PREVIOUS_SYMBOL_HINT, UNINITIALIZED_SYMBOL, UNKNOWN_SYMBOL,
+        DIV_BY_ZERO, DUPLICATED_KEY, ErrorInstance, ErrorInstanceArg, ErrorTemplate,
+        NO_VALUE_FOR_PARAM, NOT_UNIT_BLOCK_ELEM, POS_AND_NAMED_VALUE_FOR_PARAM,
+        UNINITIALIZED_SYMBOL,
     },
     intermediate_tree::{
         ArithOperator, ArithOperatorVariant, CompOperator, CompOperatorVariant, ExecutionUnit,
@@ -33,39 +33,30 @@ use crate::{
         NodeVariant,
     },
     passes::{
-        compilation::frame::{
-            BindingData, ClosingKind, Frame, FrameVariant, SlotRange, UpValueTarget,
-        },
+        compilation::context::{CompilationContext, SlotRange},
         static_evaluation::{ConstantValue, ConstantValueVariant},
+        value_closing::{ClosedValueRepository, ClosingTarget},
     },
     runtime::{G_NULL, G_UNIT},
     sources::SourceSection,
 };
 use core::slice;
 use num_bigint::BigInt;
-use std::{
-    cell::RefCell,
-    collections::{HashMap, HashSet},
-    mem,
-    rc::Rc,
-};
+use std::{collections::HashSet, mem};
 
-pub mod frame;
-
-/// Pseudo symbol to name the slot where named args are provided.
-const NAMED_ARGS_LOCAL_NAME: &str = "<named_args>";
+mod context;
 
 // ----- Compilation processes -----
 
 impl ExecutionUnit {
     /// Compile this execution unit as a LuaJIT bytecode buffer. The result of this function can be
     /// used to execute the semantics described by the execution unit with the LuaJIT engine.
-    pub fn compile(
+    pub(crate) fn compile(
         &self,
-        globals: &HashSet<String>,
+        closed_values: &ClosedValueRepository,
     ) -> Result<ExtendedBytecodeUnit, DiagnosticCollector> {
         // Open the initial compilation context and create the prototypes vector
-        let mut compile_context = CompilationContext::new(self, globals);
+        let mut compile_context = CompilationContext::new(self, closed_values);
 
         // Compile the current execution unit
         self.internal_compile(&mut compile_context);
@@ -81,36 +72,18 @@ impl ExecutionUnit {
         }
     }
 
-    /// Open a new frame in the compilation context and compile this execution unit using the
-    /// [`Self::internal_compile`] method.
-    fn open_frame_and_compile<'a, 'b>(&'a self, ctx: &mut CompilationContext<'b>)
-    where
-        'a: 'b,
-    {
-        // Open a new semantic frame for this function
-        let previous_frame = ctx.frame.clone();
-        ctx.frame = Rc::new(RefCell::new(Frame::new(Some(previous_frame.clone()))));
-
-        // Compile the execution unit
-        self.internal_compile(ctx);
-
-        // Restore the parent frame
-        ctx.frame = previous_frame;
-    }
-
     /// Compile the execution unit and all its children (direct and indirect ones), and place the
     /// result in the provided `output` buffer.
     fn internal_compile<'a, 'b>(&'a self, ctx: &mut CompilationContext<'b>)
     where
         'a: 'b,
     {
-        // Save the previous execution unit and its data and update the compilation context
-        let previous_unit = ctx.unit;
-        ctx.unit = self;
-        let previous_unit_data = mem::replace(&mut ctx.unit_data, ExecUnitCompilationData::new());
+        // Save the previous context
+        let previous_unit_data = mem::take(&mut ctx.unit_data);
+        let previous_instructions = mem::take(&mut ctx.instructions);
 
-        // Save the previous instruction buffer and create a new one for this unit
-        let previous_instructions = std::mem::take(&mut ctx.instructions);
+        // Push the current execution unit on the stack
+        ctx.unit_stack.push(self);
 
         // Create compilation working values
         let mut arg_count = 0;
@@ -118,12 +91,12 @@ impl ExecutionUnit {
 
         // Compile the execution unit
         match &self.variant {
-            ExecutionUnitVariant::Module { symbols, elements, .. } => {
+            ExecutionUnitVariant::Module { exports, elements } => {
                 // Set the emitted prototype as variadic
                 is_variadic = true;
 
-                // Add module symbols to the current frame
-                ctx.declare_locals(symbols);
+                // Declare all locals in the module
+                ctx.declare_locals(exports);
 
                 // Compile module elements
                 for elem in elements {
@@ -132,7 +105,7 @@ impl ExecutionUnit {
                 }
 
                 // Reserve a slot for the module table
-                let result_tmp = ctx.frame.borrow_mut().get_slot();
+                let result_tmp = ctx.get_slot();
 
                 // Create a source section at the end of the module
                 let end_source_section = SourceSection::new(
@@ -142,96 +115,86 @@ impl ExecutionUnit {
                 );
 
                 // Emit instructions to create the module table
-                emit_new_table(ctx, &end_source_section, result_tmp, 0, symbols.len() as u32);
+                emit_new_table(ctx, &end_source_section, result_tmp, 0, exports.len() as u32);
                 emit_set_metatable(
                     ctx,
                     Some(&end_source_section),
                     result_tmp,
                     &namespace::IMPLEMENTATION,
                 );
-                for symbol in symbols {
-                    let local_slot = ctx.frame.borrow().get_local(&symbol.text).unwrap();
+                for local_to_export in exports {
+                    let local_id = self.get_local_identifier(*local_to_export);
+                    let local_slot = ctx.get_local_slot(*local_to_export);
                     emit_table_member_write(
                         ctx,
                         Some(&end_source_section),
-                        local_slot.slot,
+                        local_slot,
                         result_tmp,
-                        &symbol.text,
+                        &local_id.text,
                     );
                 }
 
                 // Emit local values closing
                 emit_closing_instruction(ctx);
 
+                // Release locals
+                ctx.release_locals(exports);
+
                 // Emit returning of the module table
                 ctx.instructions
                     .ad(&end_source_section, RET1, result_tmp, 2);
-                ctx.frame.borrow_mut().release_slot(result_tmp);
+                ctx.release_slot(result_tmp);
             }
             ExecutionUnitVariant::Function { params, body } => {
-                // Set the argument count
-                arg_count = params.len() + 1;
+                // Set the argument count and add one for the named arguments table
+                arg_count = params.len();
 
-                // Declare a local value for the named arguments table, this is required for debug
-                // purposes.
-                ctx.frame
-                    .borrow_mut()
-                    .add_local(NAMED_ARGS_LOCAL_NAME, &self.origin_location);
-                let named_args_birth_label = ctx.instructions.new_label();
-                ctx.instructions.label(named_args_birth_label);
-                ctx.frame
-                    .borrow_mut()
-                    .init_local(NAMED_ARGS_LOCAL_NAME, named_args_birth_label);
-                let named_args_slot = ctx
-                    .frame
-                    .borrow()
-                    .get_local(NAMED_ARGS_LOCAL_NAME)
-                    .unwrap()
-                    .slot;
+                // Declare and initialize function parameters
+                for (id, _) in params.iter() {
+                    ctx.declare_local(*id);
+                }
 
-                // Get the function parameters identifiers
-                let param_identifiers = params.iter().map(|(s, _)| s.clone()).collect::<Vec<_>>();
-
-                // Add function parameters to the current frame
-                ctx.declare_locals(&param_identifiers);
+                // Get the slot of the named arguments table and flag it as initialized
+                let named_args_id = params[0].0;
+                let named_args_slot = ctx.get_local_slot(named_args_id);
+                ctx.init_local(named_args_id);
 
                 // Emit instructions to ensure all parameters have a valid and unique value
-                for (param_id, maybe_default_value) in params {
-                    let param_slot = ctx.frame.borrow().get_local(&param_id.text).unwrap();
+                for (param_id, maybe_default_value) in &params[1..] {
+                    // Get the parameter slot and name
+                    let param_slot = ctx.get_local_slot(*param_id);
+                    let param_name = ctx.get_local_identifier(*param_id).text.clone();
 
                     // Create working labels
                     let no_value_label = ctx.instructions.new_label();
                     let test_both_label = ctx.instructions.new_label();
                     let next_label = ctx.instructions.new_label();
 
+                    // Flag the parameter as initialized
+                    ctx.init_local(*param_id);
+
                     // Test if the parameter has a positional value
-                    ctx.instructions.ad_no_loc(ISNEP, param_slot.slot, PRIM_NIL);
+                    ctx.instructions.ad_no_loc(ISNEP, param_slot, PRIM_NIL);
                     ctx.goto(test_both_label);
 
                     // If there is no positional value, start by checking if there is a named value
                     // for the parameter.
                     ctx.instructions.ad_no_loc(ISEQP, named_args_slot, PRIM_NIL);
                     ctx.goto(no_value_label);
-                    emit_table_member_read(
-                        ctx,
-                        None,
-                        param_slot.slot,
-                        named_args_slot,
-                        &param_id.text,
-                    );
-                    ctx.instructions.ad_no_loc(ISNEP, param_slot.slot, PRIM_NIL);
+                    emit_table_member_read(ctx, None, param_slot, named_args_slot, &param_name);
+                    ctx.instructions.ad_no_loc(ISNEP, param_slot, PRIM_NIL);
                     ctx.goto(next_label);
 
                     // If parameter has no value, emit an error
                     ctx.instructions.label(no_value_label);
                     if let Some(default_value) = maybe_default_value {
-                        default_value.compile_as_value(ctx, param_slot.slot);
+                        default_value.compile_as_value(ctx, param_slot);
                     } else {
                         emit_runtime_error(
                             ctx,
                             None,
                             &NO_VALUE_FOR_PARAM,
-                            &[ErrorInstanceArg::Static(param_id.text.clone())],
+                            &[ErrorInstanceArg::Static(param_name.clone())],
                         );
                     }
 
@@ -239,66 +202,68 @@ impl ExecutionUnit {
                     ctx.instructions.label(test_both_label);
                     ctx.instructions.ad_no_loc(ISEQP, named_args_slot, PRIM_NIL);
                     ctx.goto(next_label);
-                    let named_value_tmp = ctx.frame.borrow_mut().get_slot();
+                    let named_value_tmp = ctx.get_slot();
                     emit_table_member_read(
                         ctx,
                         None,
                         named_value_tmp,
                         named_args_slot,
-                        &param_id.text,
+                        &param_name,
                     );
                     ctx.instructions.ad_no_loc(ISEQP, named_value_tmp, PRIM_NIL);
                     ctx.goto(next_label);
-                    ctx.frame.borrow_mut().release_slot(named_value_tmp);
+                    ctx.release_slot(named_value_tmp);
                     emit_runtime_error(
                         ctx,
                         None,
                         &POS_AND_NAMED_VALUE_FOR_PARAM,
-                        &[ErrorInstanceArg::Static(param_id.text.clone())],
+                        &[ErrorInstanceArg::Static(param_name)],
                     );
 
                     // Label the next instruction
                     ctx.instructions.label(next_label);
-
-                    // Finally, set the parameter slot as initialized
-                    ctx.frame
-                        .borrow_mut()
-                        .init_local(&param_id.text, next_label);
                 }
 
                 // The compile the body as a returning node
                 body.compile_as_function_body(ctx);
+
+                // Release function parameters
+                for (id, _) in params {
+                    ctx.release_local(*id);
+                }
             }
             ExecutionUnitVariant::RawCallable { params, body } => {
                 // Store the argument count
                 arg_count = params.len();
 
-                // Declare all parameters as locals and initialize them
-                ctx.declare_locals(params);
-                let birth_label = ctx.instructions.new_label();
-                for param in params {
-                    ctx.frame.borrow_mut().init_local(&param.text, birth_label);
+                // Initialize function parameters
+                for param_id in params {
+                    ctx.declare_local(*param_id);
+                    ctx.init_local(*param_id);
                 }
-
-                // Emit the birth label for parameters
-                ctx.instructions.label(birth_label);
 
                 // Finally compile the body of the function
                 body.compile_as_function_body(ctx);
+
+                // Release function parameters
+                ctx.release_locals(params);
             }
         };
 
-        // Emit additional instructions to initialize unsafely closed bindings, they are inserted
-        // before all other instructions.
-        for binding in ctx.frame.borrow().bindings.values() {
-            if binding.closing_kind == ClosingKind::Unsafe {
+        // Emit instructions to initialize unsafely closed values
+        for (value_id, is_safe) in &ctx
+            .closed_values
+            .get_info_for_unit(ctx.current_unit())
+            .closed_values
+        {
+            if !*is_safe {
                 ctx.instructions.insert_instruction(
                     0,
                     ExtendedInstruction {
                         origin_location: None,
                         variant: ExtendedInstructionVariant::AD {
                             op_code: KPRI,
-                            a: binding.slot,
+                            a: ctx.get_local_slot(*value_id),
                             d: PRIM_NIL,
                         },
                     },
@@ -306,16 +271,30 @@ impl ExecutionUnit {
             }
         }
 
-        // Release local bindings
-        let death_label = ctx.instructions.new_label();
-        ctx.release_locals(death_label);
-        ctx.instructions.label(death_label);
+        // Sort closed values by their index
+        let mut sorted_up_values = ctx
+            .get_closed_access()
+            .iter()
+            .map(|(id, info)| (ctx.get_local_identifier(*id).text.as_str(), info))
+            .collect::<Vec<_>>();
+        sorted_up_values.sort_by_key(|(_, info)| info.index);
 
-        // Restore the previous execution unit and get data collected during compilation
-        ctx.unit = previous_unit;
+        // Create up-values from sorted closed values
+        let up_values = sorted_up_values
+            .into_iter()
+            .map(|(name, uv)| match uv.target {
+                ClosingTarget::ParentLocal(s) => {
+                    bytecode::UpValue::parent_local(name, ctx.get_local_slot(s) as u16)
+                }
+                ClosingTarget::ParentClosedAccess(u) => {
+                    bytecode::UpValue::parent_up_value(name, u as u16)
+                }
+            })
+            .collect();
+
+        // Restore the previous compilation context
+        ctx.unit_stack.pop();
         let mut data = mem::replace(&mut ctx.unit_data, previous_unit_data);
-
-        // Restore the previous instruction buffer
         let instructions = mem::replace(&mut ctx.instructions, previous_instructions);
 
         // Tell the parent execution unit it has a child
@@ -327,48 +306,28 @@ impl ExecutionUnit {
             .push(NumericConstant::Integer(ctx.prototypes.len() as i32));
 
         // Create the bytecode prototype and add it to the current context result
-        match &ctx.frame.borrow().variant {
-            FrameVariant::Semantic { maximum_size, up_values, .. } => {
-                // Sort up-values from their index
-                let mut sorted_up_values = up_values.iter().collect::<Vec<_>>();
-                sorted_up_values.sort_by_key(|(_, uv)| uv.index);
-
-                // Then push the new prototype in the result
-                ctx.prototypes.push(ExtendedPrototype {
-                    has_child: data.has_child,
-                    is_variadic,
-                    has_ffi: false,
-                    arg_count,
-                    frame_size: *maximum_size,
-                    instructions,
-                    up_values: sorted_up_values
-                        .into_iter()
-                        .map(|(name, uv)| match uv.target {
-                            UpValueTarget::ParentSlot(s) => {
-                                bytecode::UpValue::parent_local(name, s as u16)
-                            }
-                            UpValueTarget::ParentUpValue(u) => {
-                                bytecode::UpValue::parent_up_value(name, u as u16)
-                            }
-                        })
-                        .collect(),
-                    complex_consts: data.constants.complex_constants,
-                    numeric_consts: data.constants.numeric_constants,
-                    name: self.name.clone(),
-                    origin_location: self.origin_location,
-                    variable_data: data
-                        .dead_bindings
-                        .iter()
-                        .map(|(n, b)| ExtendedVariableData {
-                            name: n.clone(),
-                            birth_label: b.birth_label,
-                            death_label: b.death_label,
-                        })
-                        .collect(),
+        ctx.prototypes.push(ExtendedPrototype {
+            has_child: data.has_child,
+            is_variadic,
+            has_ffi: false,
+            arg_count,
+            frame_size: data.frame_size,
+            instructions,
+            up_values,
+            complex_consts: data.constants.complex_constants,
+            numeric_consts: data.constants.numeric_constants,
+            name: self.name.clone(),
+            origin_location: self.origin_location,
+            variable_data: data
+                .locals_debug_info
+                .iter()
+                .map(|(n, b)| ExtendedVariableData {
+                    name: self.get_local_identifier(*n).text.clone(),
+                    birth_label: b.birth_label,
+                    death_label: b.death_label,
                 })
-            }
-            _ => unreachable!(),
-        };
+                .collect(),
+        })
     }
 }
 
@@ -413,7 +372,7 @@ impl Node {
                     result_slot,
                     call_slots.first as u16,
                 );
-                ctx.frame.borrow_mut().release_slots(call_slots);
+                ctx.release_slots(call_slots);
             }
 
             // --- Composite expressions
@@ -638,7 +597,7 @@ impl Node {
                     // The concatenation operation requires that values are stored in contiguous
                     // slots.
                     MiscOperatorVariant::Concat => {
-                        let operand_slots = ctx.frame.borrow_mut().reserve_contiguous_slots(2);
+                        let operand_slots = ctx.reserve_contiguous_slots(2);
                         left.compile_as_value(ctx, operand_slots.first);
                         right.compile_as_value(ctx, operand_slots.last);
                         (
@@ -698,7 +657,7 @@ impl Node {
                 emit_new_table(ctx, &self.origin_location, result_slot, 0, 5);
 
                 // Then compile all source iterables, placing them in a table in the same order
-                let collections_table_slot = ctx.frame.borrow_mut().get_slot();
+                let collections_table_slot = ctx.get_slot();
                 emit_new_table(
                     ctx,
                     &self.origin_location,
@@ -726,23 +685,25 @@ impl Node {
                     result_slot,
                     lazy_comprehension::COLLECTIONS_FIELD,
                 );
-                ctx.frame.borrow_mut().release_slot(collections_table_slot);
+                ctx.release_slot(collections_table_slot);
 
                 // Get the child execution unit representing the comprehension body and place it in
                 // the result.
-                let body_name = &ctx.unit.children_units[*body_index as usize].name;
-                ctx.frame
-                    .borrow_mut()
-                    .add_local(body_name, &self.origin_location);
-                Self::compile_child_unit(ctx, &self.origin_location, *body_index as usize);
-                let body_binding = ctx.frame.borrow().get_local(body_name).unwrap();
+                let body_slot = ctx.get_slot();
+                Self::compile_child_unit(
+                    ctx,
+                    body_slot,
+                    &self.origin_location,
+                    *body_index as usize,
+                );
                 emit_table_member_write(
                     ctx,
                     Some(&self.origin_location),
-                    body_binding.slot,
+                    body_slot,
                     result_slot,
                     lazy_comprehension::BODY_FIELD,
                 );
+                ctx.release_slot(body_slot);
 
                 // Finally, set the meta-table of the resulting value
                 emit_set_metatable(
@@ -763,19 +724,21 @@ impl Node {
                 emit_new_table(ctx, &self.origin_location, result_slot, 0, 7);
 
                 // Get the body index and emit code to place it in the result
-                let body_name = &ctx.unit.children_units[*body_index as usize].name;
-                ctx.frame
-                    .borrow_mut()
-                    .add_local(body_name, &self.origin_location);
-                Self::compile_child_unit(ctx, &self.origin_location, *body_index as usize);
-                let body_binding = ctx.frame.borrow().get_local(body_name).unwrap();
+                let body_slot = ctx.get_slot();
+                Self::compile_child_unit(
+                    ctx,
+                    body_slot,
+                    &self.origin_location,
+                    *body_index as usize,
+                );
                 emit_table_member_write(
                     ctx,
                     Some(&self.origin_location),
-                    body_binding.slot,
+                    body_slot,
                     result_slot,
                     selector_list::BODY_FIELD,
                 );
+                ctx.release_slot(body_slot);
 
                 // Compile depths, min_depth and max_depth and emit code to place them in the
                 // result.
@@ -804,133 +767,23 @@ impl Node {
                 );
             }
 
-            // --- Lexical scope introduction
-            NodeVariant::InLexicalScope { local_symbols, expr } => {
-                ctx.open_lexical_frame(local_symbols);
+            // --- Value introduction
+            NodeVariant::WithLocals { ids, expr } => {
+                ctx.declare_locals(ids);
                 expr.compile_as_value(ctx, result_slot);
-                ctx.close_lexical_frame();
+                ctx.release_locals(ids);
             }
-            NodeVariant::OutsideLexicalScope(expr) => {
-                // Ensure the current frame is a lexical one
-                assert!(matches!(ctx.frame.borrow().variant, FrameVariant::Lexical));
+            NodeVariant::InitLocal { id, val } => {
+                // Initialize the local value and get its slot
+                ctx.init_local(*id);
+                let binding_slot = ctx.get_local_slot(*id);
 
-                // Pop the current lexical frame and set its parent as the new current
-                let current_frame = ctx.frame.clone();
-                ctx.frame = current_frame.borrow().parent_frame.clone().unwrap();
-
-                // Compile the expression
-                Self::compile_as_value(expr, ctx, result_slot);
-
-                // Push the lexical frame again
-                ctx.frame = current_frame
-            }
-
-            // --- Symbol introduction
-            NodeVariant::InitLocal { symbol, val } => {
-                // Create the birth label of the local variable
-                let birth_label = ctx.instructions.new_label();
-
-                // Then compile the initialization value and place it into the reserved slot
-                let binding_slot = ctx.frame.borrow().get_local(&symbol.text).unwrap();
-                val.compile_as_value(ctx, binding_slot.slot);
-
-                // Then label the next instruction as the birthing one and flag the slot as
-                // initialized in the current frame.
-                ctx.instructions.label(birth_label);
-                ctx.frame.borrow_mut().init_local(&symbol.text, birth_label);
+                // Compile the initialization value
+                val.compile_as_value(ctx, binding_slot);
 
                 // Finally, set the result to unit
                 emit_global_read(ctx, Some(&self.origin_location), result_slot, G_UNIT);
             }
-            NodeVariant::InitLocalFun(child_index) => {
-                // Compile the child unit
-                Self::compile_child_unit(ctx, &self.origin_location, *child_index as usize);
-
-                // Set the result to unit
-                emit_global_read(ctx, Some(&self.origin_location), result_slot, G_UNIT);
-            }
-
-            // --- Symbol accesses
-            NodeVariant::ReadSymbol(identifier) => {
-                // First try getting the symbol in the local frame
-                let maybe_local_binding =
-                    ctx.frame.borrow().get_initialized_local(&identifier.text);
-                if let Some(BindingData { slot, .. }) = maybe_local_binding {
-                    ctx.instructions
-                        .ad(&self.origin_location, MOV, result_slot, slot as u16);
-                } else {
-                    // Then try to look in the up-values
-                    let maybe_up_value = ctx.frame.borrow_mut().get_up_value(&identifier.text);
-                    if let Some(up_value) = maybe_up_value {
-                        ctx.instructions.ad(
-                            &self.origin_location,
-                            UGET,
-                            result_slot,
-                            up_value.index as u16,
-                        );
-                        if !up_value.is_safe {
-                            let next_label = ctx.instructions.new_label();
-                            ctx.instructions.ad(
-                                &self.origin_location,
-                                ISNEP,
-                                result_slot,
-                                PRIM_NIL,
-                            );
-                            ctx.goto(next_label);
-                            emit_runtime_error(
-                                ctx,
-                                Some(&identifier.origin_location),
-                                &UNINITIALIZED_SYMBOL,
-                                &[ErrorInstanceArg::Static(identifier.text.clone())],
-                            );
-                            ctx.instructions.label(next_label);
-                        }
-                    } else {
-                        // Finally, if a global is named like the accessed symbol, get it in the
-                        // global table.
-                        if ctx.globals.contains(identifier.text.as_str()) {
-                            emit_global_read(
-                                ctx,
-                                Some(&self.origin_location),
-                                result_slot,
-                                &identifier.text,
-                            );
-                        }
-                        // If all previous step failed, the symbol doesn't exists, so we emit an
-                        // error about it.
-                        else {
-                            ctx.diagnostics.add(Diagnostic::error_from_template(
-                                &self.origin_location,
-                                &UNKNOWN_SYMBOL,
-                                &[&identifier.text],
-                            ));
-                        }
-                    }
-                }
-            }
-
-            // --- Child execution unit access
-            NodeVariant::ReadChildUnit(child_index) => {
-                // Add the lambda symbol in the frame locals
-                let lambda_name = &ctx.unit.children_units[*child_index as usize].name;
-                ctx.frame
-                    .borrow_mut()
-                    .add_local(lambda_name, &self.origin_location);
-
-                // Compile the child unit
-                Self::compile_child_unit(ctx, &self.origin_location, *child_index as usize);
-
-                // Finally move the lambda value in the result slot
-                let lambda_binding = ctx.frame.borrow().get_local(lambda_name).unwrap();
-                ctx.instructions.ad(
-                    &self.origin_location,
-                    MOV,
-                    result_slot,
-                    lambda_binding.slot as u16,
-                );
-            }
-
-            // --- Temporary values
             NodeVariant::Let { id, value, r#in } => {
                 // Get an access to the value and set it as a temporary
                 let value_access = value.compile_as_access(ctx, None);
@@ -943,7 +796,62 @@ impl Node {
                 ctx.let_bindings.remove(id);
                 value_access.release(ctx);
             }
-            NodeVariant::Read(id) => {
+
+            // --- Value accesses
+            NodeVariant::ReadLocal(id) => {
+                // First check if the identifier is in the current frame
+                if ctx.is_in_current_frame(*id) {
+                    ctx.instructions.ad(
+                        &self.origin_location,
+                        MOV,
+                        result_slot,
+                        ctx.get_local_slot(*id) as u16,
+                    );
+                }
+                // Otherwise, we know that the value is an up-value
+                else {
+                    // Get information about the up-value
+                    let (uv_index, is_safe) = {
+                        let closed_access = ctx.get_closed_access().get(id).unwrap();
+                        (closed_access.index, closed_access.is_safe)
+                    };
+
+                    // Then emit instructions to read the up-value and check it
+                    ctx.instructions
+                        .ad(&self.origin_location, UGET, result_slot, uv_index as u16);
+                    if !is_safe {
+                        let next_label = ctx.instructions.new_label();
+                        ctx.instructions
+                            .ad(&self.origin_location, ISNEP, result_slot, PRIM_NIL);
+                        ctx.goto(next_label);
+                        emit_runtime_error(
+                            ctx,
+                            Some(&self.origin_location),
+                            &UNINITIALIZED_SYMBOL,
+                            &[ErrorInstanceArg::Static(
+                                ctx.get_local_identifier(*id).text.clone(),
+                            )],
+                        );
+                        ctx.instructions.label(next_label);
+                    }
+                }
+            }
+            NodeVariant::ReadGlobal(symbol) => {
+                emit_global_read(ctx, Some(&self.origin_location), result_slot, symbol);
+            }
+
+            // --- Child execution unit access
+            NodeVariant::ReadChildUnit(child_index) => {
+                Self::compile_child_unit(
+                    ctx,
+                    result_slot,
+                    &self.origin_location,
+                    *child_index as usize,
+                );
+            }
+
+            // --- Temporary values
+            NodeVariant::ReadLetBinding(id) => {
                 let tmp_slot = *ctx
                     .let_bindings
                     .get(id)
@@ -1169,7 +1077,7 @@ impl Node {
             let result_access = if let Some(already_reserved) = already_reserved_slot {
                 ValueAccess::BorrowedTmp(already_reserved)
             } else {
-                ValueAccess::OwnedTmp(ctx.frame.borrow_mut().get_slot())
+                ValueAccess::OwnedTmp(ctx.get_slot())
             };
             node.compile_as_value(ctx, result_access.slot());
             result_access
@@ -1196,41 +1104,24 @@ impl Node {
                 );
 
                 // Then free all slots except the first one that contains the result
-                ctx.frame
-                    .borrow_mut()
-                    .release_slots(call_slots.sub_range(Some(1), None));
+                ctx.release_slots(call_slots.sub_range(Some(1), None));
                 ValueAccess::OwnedTmp(call_slots.first)
             }
 
-            NodeVariant::InLexicalScope { local_symbols, expr } => {
-                ctx.open_lexical_frame(local_symbols);
+            NodeVariant::WithLocals { ids, expr } => {
+                ctx.declare_locals(ids);
                 let res = expr.compile_as_access(ctx, already_reserved_slot);
-                ctx.close_lexical_frame();
+                ctx.release_locals(ids);
                 res
             }
 
-            NodeVariant::ReadSymbol(identifier) => {
-                let maybe_local_binding =
-                    ctx.frame.borrow().get_initialized_local(&identifier.text);
-                if let Some(BindingData { slot, .. }) = maybe_local_binding {
-                    ValueAccess::BorrowedTmp(slot)
+            NodeVariant::ReadLocal(id) => {
+                // We only handle local value accessing
+                if ctx.is_in_current_frame(*id) {
+                    ValueAccess::BorrowedTmp(ctx.get_local_slot(*id))
                 } else {
                     fallback(ctx, already_reserved_slot, self)
                 }
-            }
-
-            NodeVariant::ReadChildUnit(child_index) => {
-                // Add the lambda symbol in the frame locals
-                let lambda_name = &ctx.unit.children_units[*child_index as usize].name;
-                ctx.frame
-                    .borrow_mut()
-                    .add_local(lambda_name, &self.origin_location);
-
-                // Compile the child unit
-                Self::compile_child_unit(ctx, &self.origin_location, *child_index as usize);
-
-                // Finally return the slot of the lambda
-                ValueAccess::BorrowedTmp(ctx.frame.borrow().get_local(lambda_name).unwrap().slot)
             }
 
             NodeVariant::Let { id, value, r#in: body } => {
@@ -1249,7 +1140,7 @@ impl Node {
                 res
             }
 
-            NodeVariant::Read(id) => {
+            NodeVariant::ReadLetBinding(id) => {
                 let tmp_slot = *ctx
                     .let_bindings
                     .get(id)
@@ -1441,12 +1332,6 @@ impl Node {
                     }
                 }
 
-                NodeVariant::InLexicalScope { local_symbols, expr } => {
-                    ctx.open_lexical_frame(local_symbols);
-                    internal_compile(expr, ctx, if_true_label, if_false_label, branching_kind);
-                    ctx.close_lexical_frame();
-                }
-
                 NodeVariant::InstanceOf { expression, .. }
                 | NodeVariant::HasTrait { expression, .. } => {
                     // Compile the expression
@@ -1536,7 +1421,7 @@ impl Node {
                 );
 
                 // Release call slots
-                ctx.frame.borrow_mut().release_slots(call_slots);
+                ctx.release_slots(call_slots);
             }
 
             // In the case of a conditional expression, avoid useless jump and compile each branch
@@ -1573,19 +1458,12 @@ impl Node {
             // In the case of a block expression, compile its result as return
             NodeVariant::BlockExpr { body, val } => {
                 // Compile the block body
-                let body_elem_tmp = ctx.frame.borrow_mut().get_slot();
+                let body_elem_tmp = ctx.get_slot();
                 Self::compile_block_body(ctx, body_elem_tmp, body);
-                ctx.frame.borrow_mut().release_slot(body_elem_tmp);
+                ctx.release_slot(body_elem_tmp);
 
                 // The compile the value as a returning node
                 val.compile_as_function_body(ctx);
-            }
-
-            // In the case of a new lexical scope, the wrapped expression is optimized
-            NodeVariant::InLexicalScope { local_symbols, expr } => {
-                ctx.open_lexical_frame(local_symbols);
-                expr.compile_as_function_body(ctx);
-                ctx.close_lexical_frame();
             }
 
             // In the case of a `nil` literal, return nothing
@@ -1608,31 +1486,24 @@ impl Node {
     /// associated to the child at the provided index with the child identifier as debug name.
     fn compile_child_unit(
         ctx: &mut CompilationContext,
+        result_slot: u8,
         origin_location: &SourceSection,
         child_index: usize,
     ) {
-        // Create the birth label of the local variable
-        let birth_label = ctx.instructions.new_label();
+        // Get the execution unit corresponding to the provided child index
+        let child_unit = &ctx.current_unit().children_units[child_index];
 
-        // Retrieve the child execution unit and its name
-        let child_unit = &ctx.unit.children_units[child_index];
-        let child_name = &child_unit.name;
-
-        // Get the slot to place the functional value in
-        let binding_slot = ctx.frame.borrow().get_local(child_name).unwrap();
-
-        // Flag the local slot as initialized before compiling the unit to allow the latter to be
-        // recursive.
-        ctx.frame.borrow_mut().init_local(child_name, birth_label);
-        child_unit.open_frame_and_compile(ctx);
-
-        // Add a child constant in the constant table
-        let child_cst = ctx.unit_data.constants.get_child();
+        // Compile the unit if it hasn't already been
+        if !ctx.compiled_units.contains_key(child_unit) {
+            child_unit.internal_compile(ctx);
+            ctx.compiled_units
+                .insert(child_unit, ctx.unit_data.constants.get_child());
+        }
 
         // Finally, emit instruction to set place the functional value in the local slot
+        let child_cst = ctx.compiled_units[child_unit];
         ctx.instructions
-            .ad(origin_location, FNEW, binding_slot.slot, child_cst);
-        ctx.instructions.label(birth_label);
+            .ad(origin_location, FNEW, result_slot, child_cst);
     }
 
     /// Util function used to compile a collection of nodes into a table value.
@@ -1732,10 +1603,7 @@ impl Node {
         named_args: &[(Identifier, Node)],
     ) -> SlotRange {
         // Reserve slots for the call
-        let call_slots = ctx
-            .frame
-            .borrow_mut()
-            .reserve_contiguous_slots(positional_args.len() + 3);
+        let call_slots = ctx.reserve_contiguous_slots(positional_args.len() + 3);
         let named_args_slot = call_slots.first + 2;
 
         // Evaluate the callee and place it in the first of the call slots
@@ -1761,7 +1629,7 @@ impl Node {
     /// Util function to compile the body of a block expression.
     fn compile_block_body(ctx: &mut CompilationContext, working_slot: u8, body: &[Node]) {
         // Get the unit value to compare it to element result
-        let unit_tmp = ctx.frame.borrow_mut().get_slot();
+        let unit_tmp = ctx.get_slot();
         emit_global_read(ctx, None, unit_tmp, G_UNIT);
 
         // Compile the body of the block
@@ -1805,7 +1673,7 @@ impl Node {
         }
 
         // Release the slot when "unit" is stored
-        ctx.frame.borrow_mut().release_slot(unit_tmp);
+        ctx.release_slot(unit_tmp);
     }
 }
 
@@ -1909,7 +1777,7 @@ impl ConstantValue {
                         });
 
                 // Load the pointer table and place it in the result
-                let ptr_table_tmp = ctx.frame.borrow_mut().get_slot();
+                let ptr_table_tmp = ctx.get_slot();
                 ctx.instructions
                     .ad(&self.origin_location, TDUP, ptr_table_tmp, ptr_table_cst);
                 emit_table_member_write(
@@ -1919,7 +1787,7 @@ impl ConstantValue {
                     result_slot,
                     pattern::NATIVE_HANDLE_TABLE_FIELD,
                 );
-                ctx.frame.borrow_mut().release_slot(ptr_table_tmp);
+                ctx.release_slot(ptr_table_tmp);
 
                 // Then return the success
                 true
@@ -1944,8 +1812,8 @@ fn emit_iteration<F>(
     F: Fn(&mut CompilationContext, u8),
 {
     // Start by allocating two slots to work with
-    let iterator_tmp = ctx.frame.borrow_mut().get_slot();
-    let variant_tmp = ctx.frame.borrow_mut().get_slot();
+    let iterator_tmp = ctx.get_slot();
+    let variant_tmp = ctx.get_slot();
 
     // Create a label to flag the loop start
     let loop_start = ctx.instructions.new_label();
@@ -1975,8 +1843,8 @@ fn emit_iteration<F>(
     ctx.goto(loop_start);
 
     // Release temporary slots
-    ctx.frame.borrow_mut().release_slot(iterator_tmp);
-    ctx.frame.borrow_mut().release_slot(variant_tmp);
+    ctx.release_slot(iterator_tmp);
+    ctx.release_slot(variant_tmp);
 }
 
 /// Emit required instructions to raise a runtime error during the program execution. For now this
@@ -1997,7 +1865,7 @@ fn emit_runtime_error(
         .get_from_string(&runtime_error_instance.to_json());
 
     // Reserve temporary slots, fill them and call the function
-    let call_slots = ctx.frame.borrow_mut().reserve_contiguous_slots(3);
+    let call_slots = ctx.reserve_contiguous_slots(3);
     emit_global_read(ctx, maybe_error_location, call_slots.first, "error");
     ctx.instructions
         .ad_maybe_loc(maybe_error_location, KSTR, call_slots.last, message_cst);
@@ -2005,7 +1873,7 @@ fn emit_runtime_error(
         .abc_maybe_loc(maybe_error_location, CALL, call_slots.first, 1, 2);
 
     // Free slots allocated for the call
-    ctx.frame.borrow_mut().release_slots(call_slots);
+    ctx.release_slots(call_slots);
 }
 
 /// Util function to get a table element by its index.
@@ -2049,7 +1917,7 @@ fn _access_table_index(
             index as u8,
         );
     } else if index <= i32::MAX as usize {
-        let index_tmp = ctx.frame.borrow_mut().get_slot();
+        let index_tmp = ctx.get_slot();
         let index_cst = ctx.unit_data.constants.get_from_int(index as i32);
         ctx.instructions
             .ad_maybe_loc(origin_location, KNUM, index_tmp, index_cst);
@@ -2060,7 +1928,7 @@ fn _access_table_index(
             table_slot,
             index_tmp,
         );
-        ctx.frame.borrow_mut().release_slot(index_tmp);
+        ctx.release_slot(index_tmp);
     } else {
         panic!("Big integers aren't handled for now")
     }
@@ -2126,7 +1994,7 @@ fn _access_table_field(
             member_name_cst as u8,
         );
     } else {
-        let field_tmp = ctx.frame.borrow_mut().get_slot();
+        let field_tmp = ctx.get_slot();
         ctx.instructions
             .ad_maybe_loc(maybe_origin_location, KSTR, field_tmp, member_name_cst);
         ctx.instructions.abc_maybe_loc(
@@ -2136,7 +2004,7 @@ fn _access_table_field(
             table_slot,
             field_tmp,
         );
-        ctx.frame.borrow_mut().release_slot(field_tmp);
+        ctx.release_slot(field_tmp);
     }
 }
 
@@ -2183,7 +2051,7 @@ fn emit_set_metatable(
     type_implementation: &TypeImplementation,
 ) {
     // Get slots for the call
-    let call_slots = ctx.frame.borrow_mut().reserve_contiguous_slots(4);
+    let call_slots = ctx.reserve_contiguous_slots(4);
 
     // Get the "setmetatable", fill arguments and make a call
     emit_global_read(ctx, maybe_origin_location, call_slots.first, "setmetatable");
@@ -2203,7 +2071,7 @@ fn emit_set_metatable(
         .abc_maybe_loc(maybe_origin_location, CALL, call_slots.first, 1, 3);
 
     // Release call slot
-    ctx.frame.borrow_mut().release_slots(call_slots);
+    ctx.release_slots(call_slots);
 }
 
 /// Emit code that checks whether the value at `value_slot` is an instance of the `checked_type`. If
@@ -2220,7 +2088,7 @@ fn emit_type_check(
     reverse_check: bool,
 ) {
     // First get the type tag of the actual value
-    let working_tmp = ctx.frame.borrow_mut().get_slot();
+    let working_tmp = ctx.get_slot();
     emit_table_member_read(ctx, maybe_origin_location, working_tmp, value_slot, TYPE_TAGS_FIELD);
 
     // Then get if the tags table contains the checked type
@@ -2237,7 +2105,7 @@ fn emit_type_check(
         0,
         working_tmp as u16,
     );
-    ctx.frame.borrow_mut().release_slot(working_tmp);
+    ctx.release_slot(working_tmp);
     ctx.goto(target_label);
 }
 
@@ -2255,7 +2123,7 @@ fn emit_trait_check(
     reverse_check: bool,
 ) {
     // First get whether the value has the required trait
-    let working_tmp = ctx.frame.borrow_mut().get_slot();
+    let working_tmp = ctx.get_slot();
     emit_table_member_read(
         ctx,
         maybe_origin_location,
@@ -2271,13 +2139,18 @@ fn emit_trait_check(
         0,
         working_tmp as u16,
     );
-    ctx.frame.borrow_mut().release_slot(working_tmp);
+    ctx.release_slot(working_tmp);
     ctx.goto(target_label);
 }
 
 /// Emit, if required, the instruction to close local values in the current frame.
 fn emit_closing_instruction(ctx: &mut CompilationContext) {
-    if let Some(close_from) = ctx.frame.borrow().get_slot_to_close_from() {
+    if let Some(close_from) = ctx
+        .get_closed_values()
+        .keys()
+        .map(|id| ctx.get_local_slot(*id))
+        .min()
+    {
         ctx.instructions.ad_no_loc(UCLO, close_from, JUMP_BIASING);
     }
 }
@@ -2305,7 +2178,7 @@ fn emit_int_part_fetching(
     working_slot: u8,
 ) {
     // Reserve calling slots
-    let call_slots = ctx.frame.borrow_mut().reserve_contiguous_slots(3);
+    let call_slots = ctx.reserve_contiguous_slots(3);
 
     // Load the "math" module
     emit_global_read(ctx, maybe_origin_location, call_slots.first, "math");
@@ -2346,7 +2219,7 @@ fn emit_int_part_fetching(
     );
 
     // Release calling slots
-    ctx.frame.borrow_mut().release_slots(call_slots);
+    ctx.release_slots(call_slots);
 }
 
 // ----- Compilation support -----
@@ -2368,259 +2241,8 @@ impl ValueAccess {
 
     fn release(self, ctx: &mut CompilationContext) {
         match self {
-            ValueAccess::OwnedTmp(s) => ctx.frame.borrow_mut().release_slot(s),
+            ValueAccess::OwnedTmp(s) => ctx.release_slot(s),
             ValueAccess::BorrowedTmp(_) => (),
-        }
-    }
-}
-
-/// This type is the main data holder during the compilation process.
-struct CompilationContext<'a> {
-    /// Symbols that are available as globals during the runtime.
-    globals: &'a HashSet<String>,
-
-    /// The frame that is currently being used in the compilation process. This stores all
-    /// information about local symbols, up-values and temporary slots.
-    frame: Rc<RefCell<Frame>>,
-
-    /// Mapping identifiers introduced by "let-in" expression to their storing slot.
-    let_bindings: HashMap<usize, u8>,
-
-    /// Execution unit that is currently being compiled.
-    unit: &'a ExecutionUnit,
-
-    /// Data collected for the current compilation unit.
-    unit_data: ExecUnitCompilationData,
-
-    /// This is the main result of the compilation process, it is filled during the compilation of
-    /// execution units (see [`ExecutionUnit::compile`]).
-    prototypes: Vec<ExtendedPrototype>,
-
-    /// Buffer containing all instructions, result of the compilation process.
-    instructions: ExtendedInstructionBuffer,
-
-    /// A collection of diagnostics collected during the compilation process, if it is not empty, it
-    /// means that the result of the compilation may be invalid.
-    diagnostics: DiagnosticCollector,
-}
-
-impl<'a> CompilationContext<'a> {
-    fn new<'b>(unit: &'b ExecutionUnit, globals: &'b HashSet<String>) -> Self
-    where
-        'b: 'a,
-    {
-        Self {
-            globals,
-            frame: Rc::new(RefCell::new(Frame::new(None))),
-            let_bindings: HashMap::new(),
-            unit,
-            unit_data: ExecUnitCompilationData::new(),
-            prototypes: Vec::new(),
-            instructions: ExtendedInstructionBuffer::new(),
-            diagnostics: DiagnosticCollector::new(),
-        }
-    }
-
-    /// Add a new `goto` instruction in the instruction buffer with information about the current
-    /// frame in the context.
-    fn goto(&mut self, label: Label) {
-        let next_available_slot = self.frame.borrow_mut().peek_next_slot();
-        self.instructions.goto(label, next_available_slot);
-    }
-
-    /// Add a new `loop` instruction in the instruction buffer with information about the current
-    /// frame in the context.
-    fn r#loop(&mut self, label: Label) {
-        let next_available_slot = self.frame.borrow_mut().peek_next_slot();
-        self.instructions.r#loop(label, next_available_slot);
-    }
-
-    /// Util function to open a new lexical frame, initialize it with all its local bindings, and
-    /// return a reference to its parent frame for the caller to restore the previous state.
-    fn open_lexical_frame(&mut self, local_symbols: &[Identifier]) {
-        // Open a new lexical frame that will contains all symbols declared in the block
-        let parent_frame = self.frame.clone();
-        let current_frame = Rc::new(RefCell::new(Frame::new_lexical(parent_frame)));
-        self.frame = current_frame;
-
-        // Insert all locals in the frame
-        self.declare_locals(local_symbols);
-    }
-
-    /// Util function to close the currently opened lexical frame. This function release all
-    /// bindings of the current frame and restore the parent one. This function panics if the
-    /// current frame isn't a lexical one.
-    fn close_lexical_frame(&mut self) {
-        // Ensure the current frame is a lexical one
-        assert!(matches!(self.frame.borrow().variant, FrameVariant::Lexical));
-
-        // Release all local bindings
-        let death_label = self.instructions.new_label();
-        self.instructions.label(death_label);
-        self.release_locals(death_label);
-
-        // Finally, restore the previous frame as the current one
-        let parent_frame = self.frame.borrow().parent_frame.clone().unwrap();
-        self.frame = parent_frame;
-    }
-
-    /// Util function to add a collection of symbols in the current frame as local bindings. This
-    /// function also checks duplicated declarations and add corresponding diagnostics in the
-    /// compilation context.
-    fn declare_locals(&mut self, symbols: &[Identifier]) {
-        for symbol in symbols {
-            let maybe_local_slot = self.frame.borrow().is_conflicting(&symbol.text);
-            if let Some(previous_binding) = maybe_local_slot {
-                self.diagnostics
-                    .add(Diagnostic::from_error_template_with_hints(
-                        &symbol.origin_location,
-                        &DUPLICATED_SYMBOL,
-                        &[&symbol.text],
-                        vec![Hint::new(
-                            String::from(PREVIOUS_SYMBOL_HINT),
-                            previous_binding.declaration_location,
-                        )],
-                    ));
-            } else {
-                self.frame
-                    .borrow_mut()
-                    .add_local(&symbol.text, &symbol.origin_location);
-            }
-        }
-    }
-
-    /// Util function to release all local bindings of the current frame and store remaining data in
-    /// the current [`ExecUnitCompilationData`] instance.
-    fn release_locals(&mut self, death_label: Label) {
-        let all_bindings = self
-            .frame
-            .borrow()
-            .bindings
-            .keys()
-            .cloned()
-            .collect::<Vec<_>>();
-        for binding in all_bindings {
-            let old_binding = self.frame.borrow_mut().release_local(&binding, death_label);
-            self.unit_data.dead_bindings.insert(binding, old_binding);
-        }
-    }
-}
-
-/// This type contains all data required to compile an [`ExecutionUnit`] object into a bytecode
-/// [`Prototype`].
-#[derive(Debug)]
-struct ExecUnitCompilationData {
-    has_child: bool,
-    constants: ConstantRepository,
-    dead_bindings: HashMap<String, BindingData>,
-}
-
-impl ExecUnitCompilationData {
-    fn new() -> Self {
-        Self {
-            has_child: false,
-            constants: ConstantRepository::new(),
-            dead_bindings: HashMap::new(),
-        }
-    }
-}
-
-/// This type stores all runtime constants, it is meant to be store in a [`ExecUnitCompilationData`]
-/// instance.
-#[derive(Debug)]
-struct ConstantRepository {
-    complex_constants: Vec<ComplexConstant>,
-    numeric_constants: Vec<NumericConstant>,
-}
-
-impl ConstantRepository {
-    // --- Creation
-
-    fn new() -> Self {
-        Self { complex_constants: Vec::new(), numeric_constants: Vec::new() }
-    }
-
-    // --- Constant access
-
-    /// Create a new [`ComplexConstant::Child`] and add it to the constant repository, returning its
-    /// index.
-    fn get_child(&mut self) -> u16 {
-        Self::add_constant(ComplexConstant::Child, &mut self.complex_constants)
-    }
-
-    /// Get the index in [`Self::numeric_constants`] corresponding to the provided integer value,
-    /// adding it as a constant if it is not already in it.
-    fn get_from_int(&mut self, value: i32) -> u16 {
-        self.get_from_numeric_constant(NumericConstant::Integer(value))
-    }
-
-    /// Get the index in [`Self::complex_constants`] corresponding to the provided string value,
-    /// adding it as a constant if it is not already in it.
-    fn get_from_string(&mut self, value: &str) -> u16 {
-        self.get_from_complex_constant(ComplexConstant::String(String::from(value)))
-    }
-
-    /// More generic function to get the index of a complex constant.
-    fn get_from_complex_constant(&mut self, constant: ComplexConstant) -> u16 {
-        match constant {
-            ComplexConstant::Table { .. } => {
-                Self::add_constant(constant, &mut self.complex_constants)
-            }
-            _ => Self::get_or_add_constant(constant, &mut self.complex_constants),
-        }
-    }
-
-    /// More generic function to get the index of a numeric constant.
-    fn get_from_numeric_constant(&mut self, constant: NumericConstant) -> u16 {
-        Self::get_or_add_constant(constant, &mut self.numeric_constants)
-    }
-
-    /// Util function to get the index of the provided numeric constant as an [`u8`] value if
-    /// possible.
-    fn try_from_numeric_constant_as_u8(&mut self, constant: NumericConstant) -> Option<u8> {
-        Self::try_adding_constant_as_u8(constant, &mut self.numeric_constants)
-    }
-
-    /// Util internal function to add a constant in a vector of constant if this one doesn't already
-    /// contain an equivalent one. The function return the index of the constant in the vector. This
-    /// function panics if the number of constant is too high (over [`u16::MAX`]).
-    fn get_or_add_constant<T: PartialEq>(constant: T, constant_vector: &mut Vec<T>) -> u16 {
-        if let Some(index) = constant_vector.iter().position(|e| e == &constant) {
-            index as u16
-        } else {
-            Self::add_constant(constant, constant_vector)
-        }
-    }
-
-    /// Util function to add a constant value in the provided vector unconditionally, assert that
-    /// the new vector size doesn't exceed the [`u16::MAX`] limit, and return the recently added
-    /// constant index.
-    fn add_constant<T>(constant: T, constant_vector: &mut Vec<T>) -> u16 {
-        constant_vector.push(constant);
-        assert!(constant_vector.len() <= u16::MAX as usize, "Too many constants");
-        (constant_vector.len() - 1) as u16
-    }
-
-    /// Util internal function to try adding a constant element in the provided vector if it is not
-    /// already in it. There are several possibilities:
-    ///   - If the constant is not in the vector and its size is lower than [`u8::MAX`], then the
-    ///     element is added in the vector and the function returns this new index.
-    ///   - If the constant is already in the vector and its index is lower than [`u8::MAX`], then
-    ///     this index is returned.
-    ///   - In all other cases, the vector isn't modified and [`None`] is returned.
-    fn try_adding_constant_as_u8<T: PartialEq>(
-        constant: T,
-        constant_vector: &mut Vec<T>,
-    ) -> Option<u8> {
-        if let Some(index) = constant_vector.iter().position(|e| e == &constant) {
-            u8::try_from(index).ok()
-        } else {
-            if constant_vector.len() < u8::MAX as usize {
-                constant_vector.push(constant);
-                Some((constant_vector.len() - 1) as u8)
-            } else {
-                None
-            }
         }
     }
 }
